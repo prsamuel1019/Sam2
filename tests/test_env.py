@@ -1,0 +1,39 @@
+"""Tests for Phase 1: Card DB enrichment, canonical encoder, and Clash Royale simulator."""
+
+import numpy as np
+
+from src.env.cards import CARD_DB, PLAYER_DEFAULT_DECK, card_feature_vector
+from src.env.cr_sim import ClashRoyaleSimEnv
+from src.env.state_encoder import ARENA_H, ARENA_W, GRID_CHANNELS, NUM_TILES, SCALAR_DIM
+
+
+def test_card_db_populated_from_csv():
+    assert len(CARD_DB) >= 90
+    for name in PLAYER_DEFAULT_DECK:
+        assert name in CARD_DB
+        feat = card_feature_vector(name)
+        assert feat.shape == (10,)
+        assert np.all(np.isfinite(feat))
+
+
+def test_sim_env_reset_and_step():
+    env = ClashRoyaleSimEnv(opponent_mode="bridge_spam", seed=42)
+    obs, _ = env.reset()
+    assert obs["grid"].shape == (GRID_CHANNELS, ARENA_H, ARENA_W)
+    assert obs["scalars"].shape == (SCALAR_DIM,)
+    assert obs["card_mask"].shape == (5,)
+    assert obs["tile_mask"].shape == (5, NUM_TILES)
+    assert obs["card_mask"][4]  # WAIT is always valid
+
+    # Step 200 times playing valid masked actions
+    rng = np.random.default_rng(7)
+    for _ in range(200):
+        valid_cards = np.flatnonzero(obs["card_mask"])
+        card_act = int(rng.choice(valid_cards))
+        valid_tiles = np.flatnonzero(obs["tile_mask"][card_act])
+        tile_act = int(rng.choice(valid_tiles))
+        obs, reward, terminated, truncated, info = env.step((card_act, tile_act))
+        assert np.isfinite(reward)
+        if terminated or truncated:
+            break
+    assert "player_crowns" in info and "enemy_crowns" in info

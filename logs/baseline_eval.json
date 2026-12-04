@@ -1,0 +1,74 @@
+[
+  {
+    "name": "Random Baseline",
+    "episodes": 20,
+    "win_rate": 0.4,
+    "wins": 8,
+    "losses": 12,
+    "draws": 0,
+    "mean_reward": -2.489,
+    "avg_player_crowns": 1.4,
+    "avg_enemy_crowns": 1.8,
+    "mean_latency_ms": 0.0
+  },
+  {
+    "name": "Scripted Bot",
+    "episodes": 20,
+    "win_rate": 1.0,
+    "wins": 20,
+    "losses": 0,
+    "draws": 0,
+    "mean_reward": 16.291,
+    "avg_player_crowns": 2.1,
+    "avg_enemy_crowns": 0.2,
+    "mean_latency_ms": 0.0
+  },
+  {
+    "name": "Epoch 1 (Untrained)",
+    "episodes": 20,
+    "win_rate": 0.2,
+    "wins": 4,
+    "losses": 16,
+    "draws": 0,
+    "mean_reward": -11.878,
+    "avg_player_crowns": 0.7,
+    "avg_enemy_crowns": 2.3,
+    "mean_latency_ms": 11.6
+  },
+  {
+    "name": "Imitation (BC)",
+    "episodes": 20,
+    "win_rate": 0.4,
+    "wins": 8,
+    "losses": 12,
+    "draws": 0,
+    "mean_reward": -5.42,
+    "avg_player_crowns": 1.15,
+    "avg_enemy_crowns": 1.7,
+    "mean_latency_ms": 2.69
+  },
+  {
+    "name": "Final PPO",
+    "episodes": 20,
+    "win_rate": 0.7,
+    "wins": 14,
+    "losses": 6,
+    "draws": 0,
+    "mean_reward": 5.821,
+    "avg_player_crowns": 1.65,
+    "avg_enemy_crowns": 0.85,
+    "mean_latency_ms": 9.45
+  },
+  {
+    "name": "Best PPO",
+    "episodes": 20,
+    "win_rate": 0.7,
+    "wins": 14,
+    "losses": 6,
+    "draws": 0,
+    "mean_reward": 5.821,
+    "avg_player_crowns": 1.65,
+    "avg_enemy_crowns": 0.85,
+    "mean_latency_ms": 2.68
+  }
+]

@@ -1,0 +1,29 @@
+services:
+  trainer:
+    build: .
+    command: >
+      python -m src.train.train_ppo
+      --timesteps 300000
+      --num-envs 8
+      --num-steps 128
+    volumes:
+      - ./checkpoints:/app/checkpoints
+      - ./logs:/app/logs
+      - ./data:/app/data
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+  dashboard:
+    build: .
+    command: uvicorn src.dashboard.app:app --host 0.0.0.0 --port 8000
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./checkpoints:/app/checkpoints
+      - ./logs:/app/logs
+      - ./data:/app/data
