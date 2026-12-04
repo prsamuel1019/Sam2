@@ -1,7 +1,6 @@
-# Snapshot of local Windows .venv runtime versions (+ PyPI mss==10.2.0).
-# Not used directly by CI; use requirements.txt for pip-audit (torch==2.11.0 has PYSEC-2025-194).
-torch==2.11.0
-torchvision==0.26.0
+# Pinned runtime versions (+ PyPI mss==10.2.0, torch==2.13.0, torchvision==0.28.0).
+torch==2.13.0
+torchvision==0.28.0
 gymnasium==1.2.3
 numpy==2.4.6
 pandas==2.3.3

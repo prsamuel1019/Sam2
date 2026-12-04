@@ -10,12 +10,15 @@ import cv2
 import numpy as np
 from PIL import ImageGrab
 
+from src.live.calibration import SAFE_SERIAL_RE, EmulatorCalibration, compute_playfield_rect, find_clash_window
+
+mss: Any
 try:
-    import mss  # type: ignore
+    import mss as _mss  # type: ignore
+
+    mss = _mss
 except ImportError:
     mss = None
-
-from src.live.calibration import SAFE_SERIAL_RE, EmulatorCalibration, compute_playfield_rect, find_clash_window
 
 
 class ScreenCapture:
