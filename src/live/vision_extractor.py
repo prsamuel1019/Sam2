@@ -196,9 +196,10 @@ class VisionStateExtractor:
         ah, aw = arena.shape[:2]
         hsv = cv2.cvtColor(arena, cv2.COLOR_BGR2HSV)
 
-        blue_mask = cv2.inRange(hsv, np.array([96, 175, 185]), np.array([116, 255, 255]))
-        red_mask1 = cv2.inRange(hsv, np.array([0, 180, 180]), np.array([8, 255, 255]))
-        red_mask2 = cv2.inRange(hsv, np.array([172, 180, 180]), np.array([180, 255, 255]))
+        # Crisp HP bar thresholds tuned for Google Play Games / BlueStacks rendering
+        blue_mask = cv2.inRange(hsv, np.array([95, 155, 165]), np.array([118, 255, 255]))
+        red_mask1 = cv2.inRange(hsv, np.array([0, 160, 160]), np.array([9, 255, 255]))
+        red_mask2 = cv2.inRange(hsv, np.array([170, 160, 160]), np.array([180, 255, 255]))
         red_mask = cv2.bitwise_or(red_mask1, red_mask2)
 
         units: list[UnitSnapshot] = []
@@ -208,7 +209,7 @@ class VisionStateExtractor:
                 area = int(stats[lbl, cv2.CC_STAT_AREA])
                 bw = int(stats[lbl, cv2.CC_STAT_WIDTH])
                 bh = int(stats[lbl, cv2.CC_STAT_HEIGHT])
-                if area < 20 or bw < 10 or bh > max(16, ah // 24) or bw < 2.0 * max(bh, 1):
+                if area < 14 or bw < 8 or bh > max(18, ah // 22) or bw < 1.8 * max(bh, 1):
                     continue
                 cx, cy = centroids[lbl]
                 tx = float(np.clip((cx / aw) * ARENA_W, 0.0, ARENA_W - 1.0))
