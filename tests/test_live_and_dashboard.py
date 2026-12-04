@@ -62,3 +62,31 @@ def test_dashboard_endpoints():
 
     x0, y0, pw, ph = compute_playfield_rect(1920, 1080)
     assert ph == 1080 and 605 <= pw <= 610 and x0 > 600
+
+    # Security headers & accessibility landmarks
+    assert res_index.headers.get("x-content-type-options") == "nosniff"
+    assert res_index.headers.get("x-frame-options") == "DENY"
+    assert 'role="tablist"' in res_index.text
+    assert 'role="progressbar"' in res_index.text
+    assert 'skip-link' in res_index.text
+
+
+def test_grayscale_card_timeout_and_cooldown():
+    calib = EmulatorCalibration()
+    extractor = VisionStateExtractor(calib)
+    frame = np.zeros((960, 540, 3), dtype=np.uint8)
+    # Paint vivid color in slot 0, grayscale in slot 1..3
+    sx1, sy1, sx2, sy2 = [int(v * d) for v, d in zip(calib.hand_slots_norm[0], (540, 960, 540, 960))]
+    frame[sy1:sy2, sx1:sx2] = (30, 180, 240)
+    for idx in (1, 2, 3):
+        gx1, gy1, gx2, gy2 = [int(v * d) for v, d in zip(calib.hand_slots_norm[idx], (540, 960, 540, 960))]
+        frame[gy1:gy2, gx1:gx2] = (110, 110, 110)
+
+    ready = extractor.read_card_readiness(frame, now_ts=10.0)
+    assert ready[0] is True
+    assert ready[1] is False and ready[2] is False and ready[3] is False
+
+    # Post-click cooldown blocks slot 0 immediately
+    extractor.record_played_slot(0, now_ts=10.0, cooldown_s=1.8)
+    assert extractor.read_card_readiness(frame, now_ts=10.5)[0] is False
+    assert extractor.read_card_readiness(frame, now_ts=12.0)[0] is True

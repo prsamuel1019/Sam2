@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ctypes
+import re
 import subprocess
 import time
 from typing import Any
@@ -17,8 +18,11 @@ from src.live.calibration import (
     tile_to_playfield_norm,
 )
 
+_SAFE_SERIAL_RE = re.compile(r"^[A-Za-z0-9.:_-]{1,64}$")
+
 
 def _ensure_foreground(hwnd: int | None) -> bool:
+    """Bring target game window to foreground without stealing focus if minimized."""
     if not hwnd:
         return True
     user32 = ctypes.windll.user32
@@ -44,34 +48,44 @@ def _ensure_foreground(hwnd: int | None) -> bool:
 
 
 def _win32_click(screen_x: int, screen_y: int) -> None:
+    """Send a bounded physical mouse click at screen coordinates."""
     user32 = ctypes.windll.user32
     user32.SetCursorPos(int(screen_x), int(screen_y))
     time.sleep(0.02)
-    user32.mouse_event(0x0002, 0, 0, 0, 0)  # MOUSEEVENTF_LEFTDOWN
+    user32.mouse_event(0x0002, 0, 0, 0, 0)
     time.sleep(0.025)
-    user32.mouse_event(0x0004, 0, 0, 0, 0)  # MOUSEEVENTF_LEFTUP
+    user32.mouse_event(0x0004, 0, 0, 0, 0)
 
 
 class ADBController:
-    """Sends calibrated card-select + tile-drop inputs via Win32 clicks (Google Play Games) or ADB."""
+    """Sends calibrated card-select + tile-drop inputs via Win32 clicks or validated ADB."""
 
     def __init__(
         self,
         calib: EmulatorCalibration,
         dry_run: bool = True,
-        min_action_interval: float = 0.85,
+        min_action_interval: float = 1.4,
         input_mode: str = "win32",
     ) -> None:
+        if not _SAFE_SERIAL_RE.match(calib.adb_serial):
+            raise ValueError(f"Invalid ADB serial format: {calib.adb_serial}")
         self.calib = calib
         self.dry_run = dry_run
         self.min_action_interval = min_action_interval
-        self.input_mode = input_mode  # "win32" (Google Play Games / any window) or "adb"
+        self.input_mode = input_mode
         self._last_play_ts = 0.0
 
     def connect(self) -> bool:
+        """Connect to ADB device if using ADB mode; returns True immediately for Win32/dry-run."""
         if self.dry_run or self.input_mode == "win32":
             return True
-        res = subprocess.run(["adb", "connect", self.calib.adb_serial], capture_output=True, text=True, check=False)
+        res = subprocess.run(
+            ["adb", "connect", self.calib.adb_serial],
+            capture_output=True,
+            text=True,
+            timeout=4,
+            check=False,
+        )
         return res.returncode == 0
 
     def _playfield_origin(self, win_info: dict[str, Any] | None) -> tuple[int, int, int, int, int | None]:
@@ -85,9 +99,12 @@ class ADBController:
         return left + x0, top + y0, pw, ph, hwnd
 
     def play_card(self, card_slot: int, tile_x: int, tile_y: int) -> bool:
-        """Select card_slot (0..3) and drop at (tile_x, tile_y). Returns True if executed."""
+        """Select card_slot (0..3) and drop at (tile_x, tile_y) respecting cooldown & safety."""
         if card_slot not in (0, 1, 2, 3):
             return False
+        if not (0 <= tile_x <= 17 and 0 <= tile_y <= 31):
+            return False
+
         now = time.perf_counter()
         if now - self._last_play_ts < self.min_action_interval:
             return False
@@ -97,7 +114,6 @@ class ADBController:
             return True
 
         if self.input_mode == "win32":
-            # Never hijack cursor while user is manually holding left mouse button
             if ctypes.windll.user32.GetAsyncKeyState(0x01) & 0x8000:
                 return False
             win_info = find_clash_window()
@@ -113,7 +129,17 @@ class ADBController:
 
         sx, sy = slot_to_adb_coords(card_slot, self.calib)
         tx, ty = tile_to_adb_coords(tile_x, tile_y, self.calib)
-        subprocess.run(["adb", "-s", self.calib.adb_serial, "shell", "input", "tap", str(sx), str(sy)], capture_output=True, check=False)
+        subprocess.run(
+            ["adb", "-s", self.calib.adb_serial, "shell", "input", "tap", str(sx), str(sy)],
+            capture_output=True,
+            timeout=2,
+            check=False,
+        )
         time.sleep(0.06)
-        subprocess.run(["adb", "-s", self.calib.adb_serial, "shell", "input", "tap", str(tx), str(ty)], capture_output=True, check=False)
+        subprocess.run(
+            ["adb", "-s", self.calib.adb_serial, "shell", "input", "tap", str(tx), str(ty)],
+            capture_output=True,
+            timeout=2,
+            check=False,
+        )
         return True

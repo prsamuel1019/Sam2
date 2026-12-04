@@ -1,19 +1,18 @@
-"""FastAPI + WebSocket Live Real Game, Simulator Arena, 110-Card Deck & Heatmap Dashboard."""
+"""FastAPI + WebSocket Live Tactical Arena, 110-Card Deck & Heatmap Dashboard."""
 
 from __future__ import annotations
 
 import asyncio
-import base64
 import json
 import time
 from pathlib import Path
+from typing import Any
 
-import cv2
 import torch
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from src.env.cards import CARD_DB, PLAYER_DEFAULT_DECK, get_card
 from src.env.cr_sim import ClashRoyaleSimEnv
@@ -28,6 +27,7 @@ ROOT_DIR = Path(__file__).resolve().parents[2]
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 LOGS_DIR = ROOT_DIR / "logs"
 CKPT_DIR = ROOT_DIR / "checkpoints"
+TEMPLATE_DIR = ROOT_DIR / "data" / "card_templates"
 
 app = FastAPI(title="Clash Royale From-Scratch AI Dashboard")
 LOGS_DIR.mkdir(parents=True, exist_ok=True)
@@ -36,8 +36,26 @@ app.mount("/logs", StaticFiles(directory=str(LOGS_DIR)), name="logs")
 ACTIVE_DECK: list[str] = list(PLAYER_DEFAULT_DECK)
 
 
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    """Attach standard HTTP security headers to all responses."""
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;"
+    )
+    return response
+
+
 class DeckUpdateRequest(BaseModel):
-    deck: list[str]
+    deck: list[str] = Field(min_length=8, max_length=8)
+
+
+class CaptureTemplateRequest(BaseModel):
+    slot: int = Field(ge=0, le=3)
+    card_name: str = Field(min_length=1, max_length=40)
 
 
 def _load_best_model() -> tuple[ClashPolicyNet, str]:
@@ -54,8 +72,8 @@ def _load_best_model() -> tuple[ClashPolicyNet, str]:
     return model, "untrained_blank"
 
 
-def _hand_metadata(hand: list[str]) -> list[dict[str, object]]:
-    items = []
+def _hand_metadata(hand: list[str]) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
     for name in hand:
         try:
             c = get_card(name)
@@ -73,13 +91,34 @@ def _hand_metadata(hand: list[str]) -> list[dict[str, object]]:
     return items
 
 
+def _infer_step(
+    model: ClashPolicyNet,
+    device: torch.device,
+    obs: dict[str, Any],
+) -> tuple[int, int, int, float, dict[str, Any]]:
+    """Run one forward inference step and return (card_act, tx, ty, latency_ms, raw_out)."""
+    t0 = time.perf_counter()
+    with torch.no_grad():
+        g = torch.from_numpy(obs["grid"]).unsqueeze(0).to(device)
+        s = torch.from_numpy(obs["scalars"]).unsqueeze(0).to(device)
+        cm = torch.from_numpy(obs["card_mask"]).unsqueeze(0).bool().to(device)
+        tm = torch.from_numpy(obs["tile_mask"]).unsqueeze(0).bool().to(device)
+        out = model.predict_with_heatmap(g, s, cm, tm, deterministic=False)
+    latency_ms = (time.perf_counter() - t0) * 1000.0
+    c_act = int(out["card_action"][0])
+    t_act = int(out["tile_action"][0])
+    return c_act, t_act % ARENA_W, t_act // ARENA_W, latency_ms, out
+
+
 @app.get("/")
 def index():
+    """Serve the accessible Clash Royale War Room dashboard."""
     return FileResponse(STATIC_DIR / "index.html")
 
 
 @app.get("/api/status")
 def status():
+    """Return active checkpoint, parameter count, device info, and benchmark summaries."""
     model, ckpt_name = _load_best_model()
     eval_path = LOGS_DIR / "baseline_eval.json"
     baselines = json.loads(eval_path.read_text(encoding="utf-8")) if eval_path.exists() else []
@@ -101,14 +140,10 @@ def status():
 
 @app.get("/api/cards")
 def list_cards():
+    """Return all 110 enriched Clash Royale cards and the active/default 8-card deck."""
     cards = sorted(
         [
-            {
-                "name": c["name"],
-                "elixir": int(c["elixir"]),
-                "role": c["role"],
-                "card_type": c["card_type"],
-            }
+            {"name": c["name"], "elixir": int(c["elixir"]), "role": c["role"], "card_type": c["card_type"]}
             for c in CARD_DB.values()
         ],
         key=lambda x: (x["elixir"], x["name"]),
@@ -118,12 +153,187 @@ def list_cards():
 
 @app.post("/api/deck")
 def update_deck(req: DeckUpdateRequest):
+    """Update the active 8-card deck used by the live vision tracker and simulator."""
     global ACTIVE_DECK
     valid = [c for c in req.deck if c in CARD_DB]
     if len(valid) != 8:
         return JSONResponse({"ok": False, "error": "Please select exactly 8 valid cards."}, status_code=400)
     ACTIVE_DECK = valid
     return JSONResponse({"ok": True, "active_deck": ACTIVE_DECK})
+
+
+@app.post("/api/capture_template")
+def capture_template(req: CaptureTemplateRequest):
+    """Capture a card slot crop from the open Clash Royale window so CV recognizes that card anytime."""
+    if req.card_name not in CARD_DB:
+        return JSONResponse({"ok": False, "error": "Unknown card name."}, status_code=400)
+    calib = EmulatorCalibration.load()
+    cap = ScreenCapture(calib, auto_detect_window=True)
+    try:
+        frame = cap.grab_bgr(crop_playfield=True)
+        extractor = VisionStateExtractor(calib, template_dir=TEMPLATE_DIR, deck=ACTIVE_DECK)
+        out_path = extractor.save_slot_template(frame, req.slot, req.card_name)
+        return JSONResponse({"ok": True, "card_name": req.card_name, "saved": out_path.name})
+    except ValueError as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    finally:
+        cap.close()
+
+
+async def _run_real_stream(
+    ws: WebSocket,
+    model: ClashPolicyNet,
+    ckpt_name: str,
+    device: torch.device,
+    state: dict[str, Any],
+) -> None:
+    calib = EmulatorCalibration.load()
+    cap = ScreenCapture(calib, auto_detect_window=True)
+    extractor = VisionStateExtractor(calib, template_dir=TEMPLATE_DIR, deck=ACTIVE_DECK)
+    ctrl = ADBController(calib, dry_run=not state["auto_play"], input_mode="win32")
+    ctrl.connect()
+    try:
+        while True:
+            ctrl.dry_run = not state["auto_play"]
+            if extractor.deck != ACTIVE_DECK:
+                extractor.set_deck(ACTIVE_DECK)
+
+            frame = cap.grab_bgr(crop_playfield=True)
+            obs = extractor.frame_to_observation(frame)
+            c_act, tx, ty, latency_ms, out = _infer_step(model, device, obs)
+            executed = False
+            if c_act != 4:
+                executed = ctrl.play_card(c_act, tx, ty)
+                if executed and state["auto_play"]:
+                    extractor.record_played_slot(c_act)
+
+            hand = list(obs["hand"])
+            win_title = cap.last_window_info["title"] if cap.last_window_info else "No Clash Royale window found"
+            await ws.send_json(
+                {
+                    "mode": "real",
+                    "window_title": win_title,
+                    "window_found": cap.last_window_info is not None,
+                    "auto_play": state["auto_play"],
+                    "checkpoint": ckpt_name,
+                    "param_count": model.count_parameters(),
+                    "latency_ms": round(latency_ms, 2),
+                    "elixir": round(float(obs["elixir"]), 2),
+                    "match_time": 0.0,
+                    "time_remaining": 180.0,
+                    "is_double_elixir": False,
+                    "opponent_policy": "Real Clash Royale",
+                    "hand": hand,
+                    "hand_meta": _hand_metadata(hand),
+                    "ready": obs["ready"],
+                    "next_card": extractor.cycle_queue[0] if extractor.cycle_queue else "",
+                    "card_action": c_act,
+                    "tile_x": tx,
+                    "tile_y": ty,
+                    "executed": executed,
+                    "card_probs": [round(float(x), 3) for x in out["card_probs"][0].cpu().tolist()],
+                    "heatmap": out["preview_heatmap"].cpu().numpy().round(4).tolist(),
+                    "units": [
+                        {
+                            "team": u.team,
+                            "name": "Ally" if u.team == 0 else "Enemy",
+                            "role": "troop",
+                            "is_flying": u.is_flying,
+                            "x": round(u.x, 1),
+                            "y": round(u.y, 1),
+                            "hp": round(u.hp),
+                            "max_hp": round(u.max_hp),
+                        }
+                        for u in obs["units"]
+                    ],
+                    "spells": [],
+                    "towers": [
+                        {"team": t.team, "kind": t.kind, "x": t.x, "y": t.y, "hp": round(t.hp), "max_hp": round(t.max_hp)}
+                        for t in obs["towers"]
+                    ],
+                    "crowns": [0, 0],
+                    "winner": -2,
+                }
+            )
+            await asyncio.sleep(0.22)
+    finally:
+        cap.close()
+
+
+async def _run_sim_stream(
+    ws: WebSocket,
+    model: ClashPolicyNet,
+    ckpt_name: str,
+    device: torch.device,
+    opponent: str,
+    delay: float,
+) -> None:
+    opp_model = model if opponent in ("self_play", "curriculum") else None
+    env = ClashRoyaleSimEnv(player_deck=ACTIVE_DECK, opponent_mode=opponent, opponent_model=opp_model)
+    obs, _ = env.reset()
+    while True:
+        if env.player_deck_template != ACTIVE_DECK:
+            env = ClashRoyaleSimEnv(player_deck=ACTIVE_DECK, opponent_mode=opponent, opponent_model=opp_model)
+            obs, _ = env.reset()
+
+        c_act, tx, ty, latency_ms, out = _infer_step(model, device, obs)
+        hand_before = list(env.player_hand)
+        next_card = env.player_queue[0] if env.player_queue else ""
+        obs, _, term, trunc, info = env.step((c_act, ty * ARENA_W + tx))
+
+        time_rem = max(0.0, (240.0 if env.in_overtime else 180.0) - env.match_time)
+        uid_pos = {e.uid: (round(e.x, 2), round(e.y, 2)) for e in env.entities}
+        await ws.send_json(
+            {
+                "mode": "sim",
+                "checkpoint": ckpt_name,
+                "param_count": model.count_parameters(),
+                "latency_ms": round(latency_ms, 2),
+                "elixir": round(float(env.player_elixir), 2),
+                "match_time": round(float(env.match_time), 1),
+                "time_remaining": round(time_rem, 1),
+                "is_double_elixir": bool(env.match_time >= 120.0 or env.in_overtime),
+                "opponent_policy": env.active_opp_policy,
+                "hand": hand_before,
+                "hand_meta": _hand_metadata(hand_before),
+                "ready": [env.player_elixir + 1e-6 >= get_card(c)["elixir"] for c in hand_before],
+                "next_card": next_card,
+                "card_action": c_act,
+                "tile_x": tx,
+                "tile_y": ty,
+                "card_probs": [round(float(x), 3) for x in out["card_probs"][0].cpu().tolist()],
+                "heatmap": out["preview_heatmap"].cpu().numpy().round(4).tolist(),
+                "units": [
+                    {
+                        "team": e.team,
+                        "name": e.name,
+                        "role": get_card(e.name)["role"],
+                        "is_flying": e.is_flying,
+                        "x": round(e.x, 2),
+                        "y": round(e.y, 2),
+                        "hp": round(e.hp),
+                        "max_hp": round(e.max_hp),
+                        "deploying": e.deploy_timer > 0,
+                        "target_pos": uid_pos.get(e.locked_uid),
+                    }
+                    for e in env.entities
+                ],
+                "spells": [
+                    {"team": sp.team, "name": sp.name, "x": round(sp.x, 2), "y": round(sp.y, 2), "radius": sp.radius}
+                    for sp in env.pending_spells
+                ],
+                "towers": [
+                    {"team": t.team, "kind": t.kind, "x": t.x, "y": t.y, "hp": round(t.hp), "max_hp": round(t.max_hp), "active": t.active}
+                    for t in env.towers
+                ],
+                "crowns": [info["player_crowns"], info["enemy_crowns"]],
+                "winner": info["winner"],
+            }
+        )
+        if term or trunc:
+            await asyncio.sleep(1.4)
+            obs, _ = env.reset()
+        await asyncio.sleep(delay)
 
 
 @app.websocket("/ws/battle")
@@ -134,6 +344,7 @@ async def battle_stream(
     speed: float = 1.0,
     dry_run: bool = True,
 ):
+    """Stream real-time tactical arena state, heatmaps, and card confidence over WebSocket."""
     await ws.accept()
     model, ckpt_name = _load_best_model()
     device = next(model.parameters()).device
@@ -145,199 +356,17 @@ async def battle_stream(
             while True:
                 raw = await ws.receive_text()
                 cmd = json.loads(raw)
-                if cmd.get("action") == "set_autoplay":
+                if isinstance(cmd, dict) and cmd.get("action") == "set_autoplay":
                     state["auto_play"] = bool(cmd.get("enabled", False))
         except Exception:
             return
 
     listener_task = asyncio.create_task(_listen_commands())
-
     try:
         if mode in ("real", "bluestacks"):
-            calib = EmulatorCalibration.load()
-            cap = ScreenCapture(calib, auto_detect_window=True)
-            extractor = VisionStateExtractor(calib, template_dir=ROOT_DIR / "data" / "card_templates", deck=ACTIVE_DECK)
-            ctrl = ADBController(calib, dry_run=not state["auto_play"], input_mode="win32")
-            ctrl.connect()
-            try:
-                while True:
-                    ctrl.dry_run = not state["auto_play"]
-                    if extractor.deck != ACTIVE_DECK:
-                        extractor.set_deck(ACTIVE_DECK)
-
-                    frame = cap.grab_bgr(crop_playfield=True)
-                    obs = extractor.frame_to_observation(frame)
-                    t0 = time.perf_counter()
-                    with torch.no_grad():
-                        g = torch.from_numpy(obs["grid"]).unsqueeze(0).to(device)
-                        s = torch.from_numpy(obs["scalars"]).unsqueeze(0).to(device)
-                        cm = torch.from_numpy(obs["card_mask"]).unsqueeze(0).bool().to(device)
-                        tm = torch.from_numpy(obs["tile_mask"]).unsqueeze(0).bool().to(device)
-                        out = model.predict_with_heatmap(g, s, cm, tm, deterministic=False)
-                    latency_ms = (time.perf_counter() - t0) * 1000.0
-
-                    c_act = int(out["card_action"][0])
-                    t_act = int(out["tile_action"][0])
-                    tx, ty = t_act % ARENA_W, t_act // ARENA_W
-                    executed = False
-                    if c_act != 4:
-                        executed = ctrl.play_card(c_act, tx, ty)
-                        if executed and state["auto_play"]:
-                            extractor.record_played_slot(c_act)
-
-                    # Encode downscaled JPEG of the live game screen for Chrome display
-                    frame_b64 = ""
-                    if frame.size > 0:
-                        preview = cv2.resize(frame, (324, 576))
-                        ok_jpg, buf = cv2.imencode(".jpg", preview, [cv2.IMWRITE_JPEG_QUALITY, 72])
-                        if ok_jpg:
-                            frame_b64 = base64.b64encode(buf.tobytes()).decode("ascii")
-
-                    hand = list(obs["hand"])
-                    win_title = cap.last_window_info["title"] if cap.last_window_info else "No Clash Royale window detected"
-                    await ws.send_json(
-                        {
-                            "mode": "real",
-                            "window_title": win_title,
-                            "window_found": cap.last_window_info is not None,
-                            "auto_play": state["auto_play"],
-                            "frame_b64": frame_b64,
-                            "checkpoint": ckpt_name,
-                            "param_count": model.count_parameters(),
-                            "latency_ms": round(latency_ms, 2),
-                            "elixir": round(float(obs["elixir"]), 2),
-                            "match_time": 0.0,
-                            "time_remaining": 180.0,
-                            "is_double_elixir": False,
-                            "opponent_policy": "Real Clash Royale",
-                            "hand": hand,
-                            "hand_meta": _hand_metadata(hand),
-                            "ready": obs["ready"],
-                            "next_card": extractor.cycle_queue[0] if extractor.cycle_queue else "",
-                            "card_action": c_act,
-                            "tile_x": tx,
-                            "tile_y": ty,
-                            "executed": executed,
-                            "card_probs": [round(float(x), 3) for x in out["card_probs"][0].cpu().tolist()],
-                            "heatmap": out["preview_heatmap"].cpu().numpy().round(4).tolist(),
-                            "units": [
-                                {
-                                    "team": u.team,
-                                    "name": "Ally" if u.team == 0 else "Enemy",
-                                    "role": "troop",
-                                    "is_flying": u.is_flying,
-                                    "x": round(u.x, 1),
-                                    "y": round(u.y, 1),
-                                    "hp": round(u.hp),
-                                    "max_hp": round(u.max_hp),
-                                }
-                                for u in obs["units"]
-                            ],
-                            "spells": [],
-                            "towers": [
-                                {
-                                    "team": t.team,
-                                    "kind": t.kind,
-                                    "x": t.x,
-                                    "y": t.y,
-                                    "hp": round(t.hp),
-                                    "max_hp": round(t.max_hp),
-                                }
-                                for t in obs["towers"]
-                            ],
-                            "crowns": [0, 0],
-                            "winner": -2,
-                        }
-                    )
-                    await asyncio.sleep(0.22)
-            finally:
-                cap.close()
+            await _run_real_stream(ws, model, ckpt_name, device, state)
         else:
-            opp_model = model if opponent in ("self_play", "curriculum") else None
-            env = ClashRoyaleSimEnv(player_deck=ACTIVE_DECK, opponent_mode=opponent, opponent_model=opp_model)
-            obs, _ = env.reset()
-            while True:
-                if env.player_deck_template != ACTIVE_DECK:
-                    env = ClashRoyaleSimEnv(player_deck=ACTIVE_DECK, opponent_mode=opponent, opponent_model=opp_model)
-                    obs, _ = env.reset()
-
-                t0 = time.perf_counter()
-                with torch.no_grad():
-                    g = torch.from_numpy(obs["grid"]).unsqueeze(0).to(device)
-                    s = torch.from_numpy(obs["scalars"]).unsqueeze(0).to(device)
-                    cm = torch.from_numpy(obs["card_mask"]).unsqueeze(0).bool().to(device)
-                    tm = torch.from_numpy(obs["tile_mask"]).unsqueeze(0).bool().to(device)
-                    out = model.predict_with_heatmap(g, s, cm, tm, deterministic=False)
-                latency_ms = (time.perf_counter() - t0) * 1000.0
-
-                c_act = int(out["card_action"][0])
-                t_act = int(out["tile_action"][0])
-                tx, ty = t_act % ARENA_W, t_act // ARENA_W
-
-                hand_before = list(env.player_hand)
-                next_card = env.player_queue[0] if env.player_queue else ""
-                obs, _, term, trunc, info = env.step((c_act, t_act))
-
-                time_rem = max(0.0, (240.0 if env.in_overtime else 180.0) - env.match_time)
-                uid_pos = {e.uid: (round(e.x, 2), round(e.y, 2)) for e in env.entities}
-                await ws.send_json(
-                    {
-                        "mode": "sim",
-                        "checkpoint": ckpt_name,
-                        "param_count": model.count_parameters(),
-                        "latency_ms": round(latency_ms, 2),
-                        "elixir": round(float(env.player_elixir), 2),
-                        "match_time": round(float(env.match_time), 1),
-                        "time_remaining": round(time_rem, 1),
-                        "is_double_elixir": bool(env.match_time >= 120.0 or env.in_overtime),
-                        "opponent_policy": env.active_opp_policy,
-                        "hand": hand_before,
-                        "hand_meta": _hand_metadata(hand_before),
-                        "next_card": next_card,
-                        "card_action": c_act,
-                        "tile_x": tx,
-                        "tile_y": ty,
-                        "card_probs": [round(float(x), 3) for x in out["card_probs"][0].cpu().tolist()],
-                        "heatmap": out["preview_heatmap"].cpu().numpy().round(4).tolist(),
-                        "units": [
-                            {
-                                "team": e.team,
-                                "name": e.name,
-                                "role": get_card(e.name)["role"],
-                                "is_flying": e.is_flying,
-                                "x": round(e.x, 2),
-                                "y": round(e.y, 2),
-                                "hp": round(e.hp),
-                                "max_hp": round(e.max_hp),
-                                "deploying": e.deploy_timer > 0,
-                                "target_pos": uid_pos.get(e.locked_uid),
-                            }
-                            for e in env.entities
-                        ],
-                        "spells": [
-                            {"team": sp.team, "name": sp.name, "x": round(sp.x, 2), "y": round(sp.y, 2), "radius": sp.radius}
-                            for sp in env.pending_spells
-                        ],
-                        "towers": [
-                            {
-                                "team": t.team,
-                                "kind": t.kind,
-                                "x": t.x,
-                                "y": t.y,
-                                "hp": round(t.hp),
-                                "max_hp": round(t.max_hp),
-                                "active": t.active,
-                            }
-                            for t in env.towers
-                        ],
-                        "crowns": [info["player_crowns"], info["enemy_crowns"]],
-                        "winner": info["winner"],
-                    }
-                )
-                if term or trunc:
-                    await asyncio.sleep(1.4)
-                    obs, _ = env.reset()
-                await asyncio.sleep(delay)
+            await _run_sim_stream(ws, model, ckpt_name, device, opponent, delay)
     except WebSocketDisconnect:
         return
     finally:
