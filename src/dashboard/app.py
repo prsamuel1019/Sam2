@@ -6,18 +6,20 @@ import asyncio
 import json
 import logging
 import time
+from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 from urllib.parse import urlparse
 
 import torch
-from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Request, Response, WebSocket, WebSocketDisconnect
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from src.env.cards import CARD_DB, PLAYER_DEFAULT_DECK, get_card
-from src.env.cr_sim import ClashRoyaleSimEnv
+from src.env.cr_sim import OPPONENT_MODES, ClashRoyaleSimEnv
 from src.env.state_encoder import ARENA_W
 from src.live.adb_controller import ADBController
 from src.live.calibration import EmulatorCalibration, find_clash_window
@@ -34,6 +36,7 @@ TEMPLATE_DIR = ROOT_DIR / "data" / "card_templates"
 logger = logging.getLogger(__name__)
 
 app = FastAPI(title="Clash Royale From-Scratch AI Dashboard")
+app.add_middleware(GZipMiddleware, minimum_size=500)
 STATIC_DIR.mkdir(parents=True, exist_ok=True)
 LOGS_DIR.mkdir(parents=True, exist_ok=True)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
@@ -41,7 +44,6 @@ app.mount("/logs", StaticFiles(directory=str(LOGS_DIR)), name="logs")
 
 ACTIVE_DECK: list[str] = list(PLAYER_DEFAULT_DECK)
 _ALLOWED_WS_MODES = frozenset({"sim", "real", "bluestacks"})
-_ALLOWED_OPPONENTS = frozenset({"curriculum", "self_play", "aggressive", "defensive", "rush", "counter", "random"})
 
 
 def _is_allowed_ws_origin(origin: str | None) -> bool:
@@ -53,9 +55,18 @@ def _is_allowed_ws_origin(origin: str | None) -> bool:
 
 
 @app.middleware("http")
-async def add_security_headers(request: Request, call_next):
-    """Attach hardened HTTP security headers to all responses."""
+async def add_security_headers(
+    request: Request,
+    call_next: Callable[[Request], Awaitable[Response]],
+) -> Response:
+    """Attach hardened HTTP security headers and enforce POST payload size bounds."""
+    if request.method == "POST":
+        raw_len = request.headers.get("content-length")
+        if raw_len is not None and raw_len.isdigit() and int(raw_len) > 8192:
+            return JSONResponse({"ok": False, "error": "Payload too large."}, status_code=413)
     response = await call_next(request)
+    if request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "public, max-age=3600"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
@@ -71,7 +82,7 @@ async def add_security_headers(request: Request, call_next):
 
 
 class DeckUpdateRequest(BaseModel):
-    deck: list[str] = Field(min_length=8, max_length=8)
+    deck: list[Annotated[str, Field(min_length=1, max_length=40)]] = Field(min_length=8, max_length=8)
 
 
 class CaptureTemplateRequest(BaseModel):
@@ -80,6 +91,7 @@ class CaptureTemplateRequest(BaseModel):
 
 
 def _load_best_model() -> tuple[ClashPolicyNet, str]:
+    """Load the highest-priority saved policy checkpoint or initialize a blank model."""
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model = ClashPolicyNet().to(device)
     for fname in ["ppo_best.pt", "ppo_latest.pt", "bc_best.pt"]:
@@ -94,6 +106,7 @@ def _load_best_model() -> tuple[ClashPolicyNet, str]:
 
 
 def _hand_metadata(hand: list[str]) -> list[dict[str, Any]]:
+    """Build card cost, role, and flying metadata dictionaries for each card in hand."""
     items: list[dict[str, Any]] = []
     for name in hand:
         try:
@@ -132,13 +145,13 @@ def _infer_step(
 
 
 @app.get("/")
-def index():
+def index() -> FileResponse:
     """Serve the accessible Clash Royale War Room dashboard."""
     return FileResponse(STATIC_DIR / "index.html")
 
 
 @app.get("/api/status")
-def status():
+def status() -> JSONResponse:
     """Return active checkpoint, parameter count, device info, and benchmark summaries."""
     model, ckpt_name = _load_best_model()
     eval_path = LOGS_DIR / "baseline_eval.json"
@@ -160,7 +173,7 @@ def status():
 
 
 @app.get("/api/cards")
-def list_cards():
+def list_cards() -> JSONResponse:
     """Return all 110 enriched Clash Royale cards and the active/default 8-card deck."""
     cards = sorted(
         [
@@ -169,11 +182,13 @@ def list_cards():
         ],
         key=lambda x: (x["elixir"], x["name"]),
     )
-    return JSONResponse({"count": len(cards), "cards": cards, "default_deck": PLAYER_DEFAULT_DECK, "active_deck": ACTIVE_DECK})
+    return JSONResponse(
+        {"count": len(cards), "cards": cards, "default_deck": PLAYER_DEFAULT_DECK, "active_deck": ACTIVE_DECK}
+    )
 
 
 @app.post("/api/deck")
-def update_deck(req: DeckUpdateRequest):
+def update_deck(req: DeckUpdateRequest) -> JSONResponse:
     """Update the active 8-card deck used by the live vision tracker and simulator."""
     global ACTIVE_DECK
     valid = [c for c in req.deck if c in CARD_DB]
@@ -184,7 +199,7 @@ def update_deck(req: DeckUpdateRequest):
 
 
 @app.post("/api/capture_template")
-def capture_template(req: CaptureTemplateRequest):
+def capture_template(req: CaptureTemplateRequest) -> JSONResponse:
     """Capture a card slot crop from the open Clash Royale window so CV recognizes that card anytime."""
     if req.card_name not in CARD_DB:
         return JSONResponse({"ok": False, "error": "Unknown card name."}, status_code=400)
@@ -209,6 +224,7 @@ async def _run_real_stream(
     device: torch.device,
     state: dict[str, Any],
 ) -> None:
+    """Capture frames from the live game window, run inference, and stream HUD updates."""
     calib = EmulatorCalibration.load()
     cap = ScreenCapture(calib, auto_detect_window=True)
     extractor = VisionStateExtractor(calib, template_dir=TEMPLATE_DIR, deck=ACTIVE_DECK)
@@ -270,7 +286,14 @@ async def _run_real_stream(
                     ],
                     "spells": [],
                     "towers": [
-                        {"team": t.team, "kind": t.kind, "x": t.x, "y": t.y, "hp": round(t.hp), "max_hp": round(t.max_hp)}
+                        {
+                            "team": t.team,
+                            "kind": t.kind,
+                            "x": t.x,
+                            "y": t.y,
+                            "hp": round(t.hp),
+                            "max_hp": round(t.max_hp),
+                        }
                         for t in obs["towers"]
                     ],
                     "crowns": [0, 0],
@@ -290,6 +313,7 @@ async def _run_sim_stream(
     opponent: str,
     delay: float,
 ) -> None:
+    """Run continuous simulated matches and stream arena frames and heatmaps over WebSocket."""
     opp_model = model if opponent in ("self_play", "curriculum") else None
     env = ClashRoyaleSimEnv(player_deck=ACTIVE_DECK, opponent_mode=opponent, opponent_model=opp_model)
     obs, _ = env.reset()
@@ -336,7 +360,7 @@ async def _run_sim_stream(
                         "hp": round(e.hp),
                         "max_hp": round(e.max_hp),
                         "deploying": e.deploy_timer > 0,
-                        "target_pos": uid_pos.get(e.locked_uid),
+                        "target_pos": uid_pos.get(e.locked_uid) if e.locked_uid is not None else None,
                     }
                     for e in env.entities
                 ],
@@ -345,7 +369,15 @@ async def _run_sim_stream(
                     for sp in env.pending_spells
                 ],
                 "towers": [
-                    {"team": t.team, "kind": t.kind, "x": t.x, "y": t.y, "hp": round(t.hp), "max_hp": round(t.max_hp), "active": t.active}
+                    {
+                        "team": t.team,
+                        "kind": t.kind,
+                        "x": t.x,
+                        "y": t.y,
+                        "hp": round(t.hp),
+                        "max_hp": round(t.max_hp),
+                        "active": t.active,
+                    }
                     for t in env.towers
                 ],
                 "crowns": [info["player_crowns"], info["enemy_crowns"]],
@@ -365,20 +397,25 @@ async def battle_stream(
     opponent: str = "curriculum",
     speed: float = 1.0,
     dry_run: bool = True,
-):
+) -> None:
     """Stream real-time tactical arena state, heatmaps, and card confidence over WebSocket."""
     if not _is_allowed_ws_origin(ws.headers.get("origin")):
         await ws.close(code=1008)
         return
     await ws.accept()
     safe_mode = mode if mode in _ALLOWED_WS_MODES else "sim"
-    safe_opponent = opponent if opponent in _ALLOWED_OPPONENTS else "curriculum"
+    if opponent in OPPONENT_MODES:
+        safe_opponent = opponent
+    else:
+        logger.warning("Unknown opponent mode %r requested; falling back to 'curriculum'", opponent[:32])
+        safe_opponent = "curriculum"
     model, ckpt_name = _load_best_model()
     device = next(model.parameters()).device
     delay = max(0.05, min(0.6, 0.22 / max(speed, 0.25)))
     state = {"auto_play": not dry_run}
 
-    async def _listen_commands():
+    async def _listen_commands() -> None:
+        """Process incoming WebSocket control messages such as autoplay toggles."""
         try:
             while True:
                 raw = await ws.receive_text()

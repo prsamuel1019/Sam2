@@ -31,6 +31,10 @@ MATCH_DURATION = 180.0
 OVERTIME_DURATION = 60.0
 MAX_ELIXIR = 10.0
 
+OPPONENT_MODES: frozenset[str] = frozenset(
+    {"curriculum", "self_play", "bridge_spam", "heavy_push", "balanced", "random", "noop"}
+)
+
 
 @dataclass
 class SimEntity:
@@ -138,7 +142,13 @@ class ClashRoyaleSimEnv(gym.Env):
         self.rng.shuffle(shuffled)
         return shuffled[:4], shuffled[4:]
 
-    def reset(self, *, seed: int | None = None, options: dict[str, Any] | None = None):
+    def reset(
+        self,
+        *,
+        seed: int | None = None,
+        options: dict[str, Any] | None = None,
+    ) -> tuple[dict[str, np.ndarray], dict[str, Any]]:
+        """Reset the match state and return the initial observation and info dict."""
         if seed is not None:
             self.rng = np.random.default_rng(seed)
 
@@ -167,12 +177,36 @@ class ClashRoyaleSimEnv(gym.Env):
             self.active_opp_policy = self.opponent_mode
 
         self.towers = [
-            SimTower(team=0, kind="left", x=3.5, y=25.5, hp=PRINCESS_MAX_HP, max_hp=PRINCESS_MAX_HP, damage=109.0, hit_speed=0.8, range=7.5, active=True),
-            SimTower(team=0, kind="right", x=14.5, y=25.5, hp=PRINCESS_MAX_HP, max_hp=PRINCESS_MAX_HP, damage=109.0, hit_speed=0.8, range=7.5, active=True),
-            SimTower(team=0, kind="king", x=9.0, y=29.0, hp=KING_MAX_HP, max_hp=KING_MAX_HP, damage=109.0, hit_speed=1.0, range=7.0, active=False),
-            SimTower(team=1, kind="left", x=3.5, y=6.5, hp=PRINCESS_MAX_HP, max_hp=PRINCESS_MAX_HP, damage=109.0, hit_speed=0.8, range=7.5, active=True),
-            SimTower(team=1, kind="right", x=14.5, y=6.5, hp=PRINCESS_MAX_HP, max_hp=PRINCESS_MAX_HP, damage=109.0, hit_speed=0.8, range=7.5, active=True),
-            SimTower(team=1, kind="king", x=9.0, y=2.5, hp=KING_MAX_HP, max_hp=KING_MAX_HP, damage=109.0, hit_speed=1.0, range=7.0, active=False),
+            SimTower(
+                team=0, kind="left", x=3.5, y=25.5,
+                hp=PRINCESS_MAX_HP, max_hp=PRINCESS_MAX_HP,
+                damage=109.0, hit_speed=0.8, range=7.5, active=True,
+            ),
+            SimTower(
+                team=0, kind="right", x=14.5, y=25.5,
+                hp=PRINCESS_MAX_HP, max_hp=PRINCESS_MAX_HP,
+                damage=109.0, hit_speed=0.8, range=7.5, active=True,
+            ),
+            SimTower(
+                team=0, kind="king", x=9.0, y=29.0,
+                hp=KING_MAX_HP, max_hp=KING_MAX_HP,
+                damage=109.0, hit_speed=1.0, range=7.0, active=False,
+            ),
+            SimTower(
+                team=1, kind="left", x=3.5, y=6.5,
+                hp=PRINCESS_MAX_HP, max_hp=PRINCESS_MAX_HP,
+                damage=109.0, hit_speed=0.8, range=7.5, active=True,
+            ),
+            SimTower(
+                team=1, kind="right", x=14.5, y=6.5,
+                hp=PRINCESS_MAX_HP, max_hp=PRINCESS_MAX_HP,
+                damage=109.0, hit_speed=0.8, range=7.5, active=True,
+            ),
+            SimTower(
+                team=1, kind="king", x=9.0, y=2.5,
+                hp=KING_MAX_HP, max_hp=KING_MAX_HP,
+                damage=109.0, hit_speed=1.0, range=7.0, active=False,
+            ),
         ]
         return self._get_obs(), {}
 
@@ -184,6 +218,7 @@ class ClashRoyaleSimEnv(gym.Env):
         return p_hp, e_hp, p_crowns, e_crowns
 
     def _spawn_card(self, team: int, card_name: str, x: float, y: float) -> bool:
+        """Deduct elixir and spawn a spell or unit entities on the arena."""
         card = get_card(card_name)
         elixir = self.player_elixir if team == 0 else self.enemy_elixir
         if elixir + 1e-6 < card["elixir"]:
@@ -255,6 +290,7 @@ class ClashRoyaleSimEnv(gym.Env):
         return True
 
     def _play_hand_slot(self, team: int, slot: int, x: float, y: float) -> bool:
+        """Play a card from the team's hand slot and rotate the card cycle."""
         hand = self.player_hand if team == 0 else self.enemy_hand
         queue = self.player_queue if team == 0 else self.enemy_queue
         if slot < 0 or slot >= len(hand):
@@ -267,6 +303,7 @@ class ClashRoyaleSimEnv(gym.Env):
         return True
 
     def _step_opponent(self) -> None:
+        """Advance enemy cooldown and execute one step of the active opponent policy."""
         self.enemy_cooldown -= SIM_TICK_DT
         if self.enemy_cooldown > 0:
             return
@@ -304,11 +341,12 @@ class ClashRoyaleSimEnv(gym.Env):
                 )
                 for t in self.towers
             ]
+            total_dur = MATCH_DURATION + (OVERTIME_DURATION if self.in_overtime else 0.0)
             grid, scal, cm, tm = encode_observation(
                 units=unit_snaps,
                 towers=tower_snaps,
                 player_elixir=self.enemy_elixir,
-                time_remaining=max(0.0, (MATCH_DURATION + (OVERTIME_DURATION if self.in_overtime else 0.0)) - self.match_time),
+                time_remaining=max(0.0, total_dur - self.match_time),
                 hand_cards=self.enemy_hand,
                 is_double_elixir=(self.match_time >= 120.0 or self.in_overtime),
                 is_overtime=self.in_overtime,
@@ -326,9 +364,9 @@ class ClashRoyaleSimEnv(gym.Env):
             if c_act in (0, 1, 2, 3):
                 t_act = int(out["tile_action"][0])
                 mx, my = t_act % ARENA_W, t_act // ARENA_W
-                real_x = (ARENA_W - 1.0) - float(mx) + 0.5
-                real_y = (ARENA_H - 1.0) - float(my) + 0.5
-                self._play_hand_slot(1, c_act, float(np.clip(real_x, 0.5, ARENA_W - 1.5)), float(np.clip(real_y, 0.5, ARENA_H - 1.5)))
+                real_x = float(np.clip((ARENA_W - 1.0) - float(mx) + 0.5, 0.5, ARENA_W - 1.5))
+                real_y = float(np.clip((ARENA_H - 1.0) - float(my) + 0.5, 0.5, ARENA_H - 1.5))
+                self._play_hand_slot(1, c_act, real_x, real_y)
             self.enemy_cooldown = AGENT_STEP_DT
             return
 
@@ -343,7 +381,9 @@ class ClashRoyaleSimEnv(gym.Env):
             slot = int(self.rng.choice(affordable))
             card = get_card(self.enemy_hand[slot])
             tx = float(self.rng.uniform(1.0, ARENA_W - 2.0))
-            ty = float(self.rng.uniform(1.0, ARENA_H - 2.0)) if card["card_type"] == "spell" else float(self.rng.uniform(3.0, 14.0))
+            max_y = ARENA_H - 2.0 if card["card_type"] == "spell" else 14.0
+            min_y = 1.0 if card["card_type"] == "spell" else 3.0
+            ty = float(self.rng.uniform(min_y, max_y))
             self._play_hand_slot(1, slot, tx, ty)
             self.enemy_cooldown = float(self.rng.uniform(1.2, 3.0))
             return
@@ -367,7 +407,8 @@ class ClashRoyaleSimEnv(gym.Env):
                 self._play_hand_slot(1, slot, threat.x, ty)
                 self.enemy_cooldown = 1.6
             elif self.enemy_elixir >= 8.0:
-                tanks = [i for i in affordable if get_card(self.enemy_hand[i])["role"] in ("tank", "win_con", "mini_tank")]
+                tank_roles = ("tank", "win_con", "mini_tank")
+                tanks = [i for i in affordable if get_card(self.enemy_hand[i])["role"] in tank_roles]
                 slot = int(tanks[0]) if tanks else int(affordable[0])
                 lane_x = 3.5 if self.rng.random() < 0.5 else 14.5
                 self._play_hand_slot(1, slot, lane_x, 4.0)
@@ -403,6 +444,7 @@ class ClashRoyaleSimEnv(gym.Env):
         return math.hypot(x2 - x1, y2 - y1)
 
     def _move_toward(self, e: SimEntity, tx: float, ty: float, dt: float) -> None:
+        """Advance an entity toward (tx, ty), routing ground troops across bridges."""
         # Ground units must cross via bridges if target is across the river
         if not e.is_flying and e.speed > 0:
             crosses_river = (e.y > 16.5 and ty < 15.0) or (e.y < 14.5 and ty > 16.5)
@@ -531,7 +573,11 @@ class ClashRoyaleSimEnv(gym.Env):
                     if e.attack_cd <= 0:
                         if e.splash_radius > 0:
                             for oe in self.entities:
-                                if oe.team != e.team and oe.hp > 0 and self._can_target(e.targets, oe.is_flying, oe.is_building):
+                                if (
+                                    oe.team != e.team
+                                    and oe.hp > 0
+                                    and self._can_target(e.targets, oe.is_flying, oe.is_building)
+                                ):
                                     if self._dist(locked_ent.x, locked_ent.y, oe.x, oe.y) <= e.splash_radius:
                                         self._apply_damage_to_entity(oe, e.damage)
                         else:
@@ -586,7 +632,10 @@ class ClashRoyaleSimEnv(gym.Env):
         self.entities = [e for e in self.entities if e.hp > 0]
         return p_spell_hits, 0.0
 
-    def step(self, action: np.ndarray | tuple[int, int]):
+    def step(
+        self, action: np.ndarray | tuple[int, int]
+    ) -> tuple[dict[str, np.ndarray], float, bool, bool, dict[str, Any]]:
+        """Execute one agent step, advance physics ticks, and return step outputs."""
         card_slot = int(action[0])
         tile_idx = int(action[1])
         tile_y = tile_idx // ARENA_W
@@ -708,6 +757,7 @@ class ClashRoyaleSimEnv(gym.Env):
         return self._get_obs(), float(reward), terminated, truncated, info
 
     def _get_obs(self) -> dict[str, np.ndarray]:
+        """Encode current arena entities, towers, elixir, and hand into tensors."""
         unit_snaps = [
             UnitSnapshot(
                 team=e.team,
@@ -726,11 +776,12 @@ class ClashRoyaleSimEnv(gym.Env):
             TowerSnapshot(team=t.team, kind=t.kind, x=t.x, y=t.y, hp=t.hp, max_hp=t.max_hp)
             for t in self.towers
         ]
+        total_dur = MATCH_DURATION + (OVERTIME_DURATION if self.in_overtime else 0.0)
         grid, scalars, card_mask, tile_mask = encode_observation(
             units=unit_snaps,
             towers=tower_snaps,
             player_elixir=self.player_elixir,
-            time_remaining=max(0.0, (MATCH_DURATION + (OVERTIME_DURATION if self.in_overtime else 0.0)) - self.match_time),
+            time_remaining=max(0.0, total_dur - self.match_time),
             hand_cards=self.player_hand,
             is_double_elixir=(self.match_time >= 120.0 or self.in_overtime),
             is_overtime=self.in_overtime,

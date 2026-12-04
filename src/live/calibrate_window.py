@@ -15,7 +15,10 @@ from src.live.screen_capture import ScreenCapture
 user32 = ctypes.windll.user32
 
 
-def find_game_window(keywords: tuple[str, ...] = ("Clash Royale", "Google Play Games", "BlueStacks", "LDPlayer")) -> tuple[str, tuple[int, int, int, int]] | None:
+def find_game_window(
+    keywords: tuple[str, ...] = ("Clash Royale", "Google Play Games", "BlueStacks", "LDPlayer"),
+) -> tuple[str, tuple[int, int, int, int]] | None:
+    """Locate the first visible matching game/emulator window and its screen rect."""
     matches: list[tuple[str, tuple[int, int, int, int]]] = []
 
     @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
@@ -44,6 +47,7 @@ def find_game_window(keywords: tuple[str, ...] = ("Clash Royale", "Google Play G
 
 
 def main() -> None:
+    """Detect the active game window, save calibration, and write a preview overlay."""
     parser = argparse.ArgumentParser(description="Auto-calibrate Clash Royale emulator/PC window")
     parser.add_argument("--save-preview", type=Path, default=Path("logs/calibration_preview.png"))
     args = parser.parse_args()

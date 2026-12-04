@@ -1,0 +1,14 @@
+# Reproducible pinned runtime versions verified with pip-audit (0 CVEs)
+torch==2.11.0
+torchvision==0.26.0
+gymnasium==1.2.3
+numpy==2.4.6
+pandas==2.3.3
+opencv-python==5.0.0.93
+mss>=9.0.1,<11.0
+fastapi==0.141.1
+uvicorn==0.50.0
+websockets==16.0
+matplotlib==3.11.0
+tensorboard==2.20.0
+psutil==7.2.2

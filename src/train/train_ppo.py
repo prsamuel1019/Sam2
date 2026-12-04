@@ -5,7 +5,9 @@ from __future__ import annotations
 import argparse
 import csv
 import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import gymnasium as gym
 import matplotlib
@@ -22,14 +24,17 @@ from src.model.policy_net import ClashPolicyNet
 from src.train.train_bc import load_demo_dataset
 
 
-def make_env(opponent_mode: str, seed: int):
-    def _thunk():
+def make_env(opponent_mode: str, seed: int) -> Callable[[], ClashRoyaleSimEnv]:
+    """Create a deferred factory returning a seeded ClashRoyaleSimEnv instance."""
+
+    def _thunk() -> ClashRoyaleSimEnv:
         return ClashRoyaleSimEnv(opponent_mode=opponent_mode, seed=seed)
 
     return _thunk
 
 
 def save_training_plot(csv_path: Path, plot_path: Path) -> None:
+    """Render training progression curves from metrics CSV to a PNG chart."""
     updates, rewards, win_rates, p_losses = [], [], [], []
     with csv_path.open("r", encoding="utf-8") as f:
         for row in csv.DictReader(f):
@@ -86,6 +91,7 @@ def train_ppo(
     log_dir: Path = Path("logs"),
     seed: int = 42,
 ) -> Path:
+    """Train ClashPolicyNet using vectorized PPO with optional BC regularization."""
     torch.manual_seed(seed)
     np.random.seed(seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -136,6 +142,10 @@ def train_ppo(
     b_done = torch.zeros((num_steps, num_envs), dtype=torch.float32, device=device)
     b_val = torch.zeros((num_steps, num_envs), dtype=torch.float32, device=device)
 
+    obs: Any
+    rewards: Any
+    terms: Any
+    truncs: Any
     obs, _ = envs.reset(seed=seed)
     next_done = torch.zeros(num_envs, dtype=torch.float32, device=device)
     ep_returns = np.zeros(num_envs, dtype=np.float32)
@@ -274,7 +284,16 @@ def train_ppo(
 
         with csv_path.open("a", encoding="utf-8", newline="") as f:
             csv.writer(f).writerow(
-                [update, global_step, f"{mean_ret:.3f}", f"{win_rate:.3f}", f"{np.mean(pg_losses):.4f}", f"{np.mean(v_losses):.4f}", f"{np.mean(ent_losses):.4f}", sps]
+                [
+                    update,
+                    global_step,
+                    f"{mean_ret:.3f}",
+                    f"{win_rate:.3f}",
+                    f"{np.mean(pg_losses):.4f}",
+                    f"{np.mean(v_losses):.4f}",
+                    f"{np.mean(ent_losses):.4f}",
+                    sps,
+                ]
             )
 
         if update == 1 or update % max(1, num_updates // 10) == 0 or update == num_updates:
@@ -303,6 +322,7 @@ def train_ppo(
 
 
 def main() -> None:
+    """CLI entry point for PPO reinforcement learning training."""
     parser = argparse.ArgumentParser(description="Train from-scratch Clash Royale PPO agent")
     parser.add_argument("--timesteps", type=int, default=200_000)
     parser.add_argument("--num-envs", type=int, default=8)

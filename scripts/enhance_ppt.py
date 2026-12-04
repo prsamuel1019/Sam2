@@ -181,7 +181,7 @@ def enhance_pptx() -> Path:
         "Slide 7: Show real training curves and baseline benchmarks (BC 78.7% card acc, ~3.0ms latency), plus full 300k GPU PPO + friend's live dataset plan.",
         "Slide 8: Demo the live FastAPI + WebSocket dashboard side-by-side with BlueStacks Training Camp showing heatmap, card probs, and telemetry.",
     ]
-    for slide, note in zip(prs.slides, notes_list):
+    for slide, note in zip(prs.slides, notes_list, strict=True):
         slide.notes_slide.notes_text_frame.text = note
 
     prs.save(str(out_pptx))

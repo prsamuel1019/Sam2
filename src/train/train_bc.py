@@ -122,6 +122,7 @@ def generate_sim_demos(num_episodes: int, out_npz_path: Path, seed: int = 123) -
 
 
 def load_demo_dataset(path: Path) -> TensorDataset:
+    """Load behavior cloning demonstration samples from .npz or .jsonl files."""
     if path.suffix.lower() == ".jsonl":
         npz_path = path.with_suffix(".npz")
         import_jsonl_demos(path, npz_path)
@@ -145,6 +146,7 @@ def train_behavioral_cloning(
     lr: float = 3e-4,
     init_ckpt: Path | None = None,
 ) -> dict[str, list[float]]:
+    """Train ClashPolicyNet with supervised behavioral cloning and save best checkpoint."""
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     dataset = load_demo_dataset(data_path)
     n_val = max(1, int(0.1 * len(dataset)))
@@ -163,7 +165,7 @@ def train_behavioral_cloning(
 
     optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-4)
     best_val_loss = float("inf")
-    history = {"train_loss": [], "val_loss": [], "val_card_acc": []}
+    history: dict[str, list[float]] = {"train_loss": [], "val_loss": [], "val_card_acc": []}
 
     out_ckpt.parent.mkdir(parents=True, exist_ok=True)
     for epoch in range(1, epochs + 1):
@@ -222,7 +224,10 @@ def train_behavioral_cloning(
         history["train_loss"].append(avg_train)
         history["val_loss"].append(avg_val)
         history["val_card_acc"].append(val_acc)
-        print(f"[BC Epoch {epoch:02d}/{epochs}] train_loss={avg_train:.4f} val_loss={avg_val:.4f} val_card_acc={val_acc:.3f}")
+        print(
+            f"[BC Epoch {epoch:02d}/{epochs}] "
+            f"train_loss={avg_train:.4f} val_loss={avg_val:.4f} val_card_acc={val_acc:.3f}"
+        )
 
         if avg_val < best_val_loss:
             best_val_loss = avg_val
@@ -242,9 +247,15 @@ def train_behavioral_cloning(
 
 
 def main() -> None:
+    """CLI entry point for generating simulator demos and training BC."""
     parser = argparse.ArgumentParser(description="Train from-scratch Clash Royale policy via Behavioral Cloning")
     parser.add_argument("--data", type=Path, default=Path("data/demos.npz"))
-    parser.add_argument("--generate-sim-demos", type=int, default=0, help="If >0, generate N simulated expert episodes first")
+    parser.add_argument(
+        "--generate-sim-demos",
+        type=int,
+        default=0,
+        help="If >0, generate N simulated expert episodes first",
+    )
     parser.add_argument("--out-ckpt", type=Path, default=Path("checkpoints/bc_best.pt"))
     parser.add_argument("--init-ckpt", type=Path, default=None)
     parser.add_argument("--epochs", type=int, default=20)

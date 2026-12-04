@@ -6,6 +6,11 @@ services:
       --timesteps 300000
       --num-envs 8
       --num-steps 128
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
     volumes:
       - ./checkpoints:/app/checkpoints
       - ./logs:/app/logs
@@ -21,8 +26,13 @@ services:
   dashboard:
     build: .
     command: uvicorn src.dashboard.app:app --host 0.0.0.0 --port 8000
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     volumes:
       - ./checkpoints:/app/checkpoints
       - ./logs:/app/logs

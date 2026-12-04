@@ -1,8 +1,11 @@
 """Tests for Phase 2: <10M param policy network, BC trainer, and PPO smoke run."""
 
+import subprocess
+import sys
 import time
 from pathlib import Path
 
+import pytest
 import torch
 
 from src.env.state_encoder import ARENA_H, ARENA_W, GRID_CHANNELS, NUM_TILES, SCALAR_DIM
@@ -11,7 +14,7 @@ from src.train.train_bc import generate_sim_demos, train_behavioral_cloning
 from src.train.train_ppo import train_ppo
 
 
-def test_policy_net_param_budget_and_latency():
+def test_policy_net_param_budget_and_latency(monkeypatch: pytest.MonkeyPatch) -> None:
     model = ClashPolicyNet()
     n_params = model.count_parameters()
     assert 100_000 < n_params < MAX_PARAM_BUDGET
@@ -34,8 +37,29 @@ def test_policy_net_param_budget_and_latency():
     assert out["preview_heatmap"].shape == (ARENA_H, ARENA_W)
     assert dt_ms < 250.0  # comfortably real-time even on CPU
 
+    monkeypatch.setattr("src.model.policy_net.MAX_PARAM_BUDGET", 100)
+    with pytest.raises(ValueError, match="exceeds"):
+        ClashPolicyNet()
 
-def test_bc_and_ppo_smoke(tmp_path: Path):
+    # Check survives python -O (assertions stripped)
+    res_opt = subprocess.run(
+        [
+            sys.executable,
+            "-O",
+            "-c",
+            (
+                "import src.model.policy_net as p; p.MAX_PARAM_BUDGET = 100; "
+                "p.ClashPolicyNet()"
+            ),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res_opt.returncode != 0 and "ValueError" in res_opt.stderr
+
+
+def test_bc_and_ppo_smoke(tmp_path: Path) -> None:
     demo_path = tmp_path / "demos.npz"
     bc_ckpt = tmp_path / "bc_best.pt"
     generate_sim_demos(num_episodes=2, out_npz_path=demo_path, seed=11)

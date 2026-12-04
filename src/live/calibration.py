@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ctypes
 import json
+import re
 from ctypes import wintypes
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -11,6 +12,7 @@ from typing import Any
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
 DEFAULT_CALIB_PATH = ROOT_DIR / "data" / "calibration.json"
+SAFE_SERIAL_RE = re.compile(r"^[A-Za-z0-9.:_-]{1,64}$")
 
 # Ensure Windows returns physical pixels so screen capture and mouse clicks align 1:1
 try:
@@ -41,11 +43,13 @@ class EmulatorCalibration:
     )
 
     def save(self, path: Path = DEFAULT_CALIB_PATH) -> None:
+        """Persist calibration settings to JSON."""
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(asdict(self), indent=2), encoding="utf-8")
 
     @classmethod
-    def load(cls, path: Path = DEFAULT_CALIB_PATH) -> "EmulatorCalibration":
+    def load(cls, path: Path = DEFAULT_CALIB_PATH) -> EmulatorCalibration:
+        """Load calibration settings from JSON or write defaults if absent."""
         if not path.exists():
             cfg = cls()
             cfg.save(path)
@@ -129,7 +133,10 @@ def find_clash_window() -> dict[str, Any] | None:
     return candidates[0][1]
 
 
-def norm_box_to_pixels(box_norm: tuple[float, float, float, float], width: int, height: int) -> tuple[int, int, int, int]:
+def norm_box_to_pixels(
+    box_norm: tuple[float, float, float, float], width: int, height: int
+) -> tuple[int, int, int, int]:
+    """Convert normalized [x1, y1, x2, y2] coordinates to integer pixel bounds."""
     x1, y1, x2, y2 = box_norm
     return (
         int(round(x1 * width)),
@@ -140,6 +147,7 @@ def norm_box_to_pixels(box_norm: tuple[float, float, float, float], width: int, 
 
 
 def tile_to_playfield_norm(tile_x: int, tile_y: int, calib: EmulatorCalibration) -> tuple[float, float]:
+    """Map an 18x32 arena tile index to normalized playfield coordinates."""
     ax1, ay1, ax2, ay2 = calib.arena_norm
     nx = ax1 + ((max(0, min(17, tile_x)) + 0.5) / 18.0) * (ax2 - ax1)
     ny = ay1 + ((max(0, min(31, tile_y)) + 0.5) / 32.0) * (ay2 - ay1)
@@ -147,15 +155,18 @@ def tile_to_playfield_norm(tile_x: int, tile_y: int, calib: EmulatorCalibration)
 
 
 def slot_to_playfield_norm(slot: int, calib: EmulatorCalibration) -> tuple[float, float]:
+    """Return normalized center coordinates of hand slot 0..3."""
     sx1, sy1, sx2, sy2 = calib.hand_slots_norm[max(0, min(3, slot))]
     return 0.5 * (sx1 + sx2), 0.5 * (sy1 + sy2)
 
 
 def tile_to_adb_coords(tile_x: int, tile_y: int, calib: EmulatorCalibration) -> tuple[int, int]:
+    """Map an 18x32 arena tile index to ADB screen pixel coordinates."""
     nx, ny = tile_to_playfield_norm(tile_x, tile_y, calib)
     return int(round(nx * calib.adb_width)), int(round(ny * calib.adb_height))
 
 
 def slot_to_adb_coords(slot: int, calib: EmulatorCalibration) -> tuple[int, int]:
+    """Map hand slot 0..3 to ADB screen pixel coordinates."""
     nx, ny = slot_to_playfield_norm(slot, calib)
     return int(round(nx * calib.adb_width)), int(round(ny * calib.adb_height))

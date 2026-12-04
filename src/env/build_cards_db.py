@@ -116,6 +116,7 @@ def _safe_float(val: str | None) -> float:
 
 
 def build_enriched_database(csv_path: Path, out_path: Path) -> dict[str, dict[str, Any]]:
+    """Parse raw Clash Royale CSV stats and emit enriched JSON card mechanics."""
     cards: dict[str, dict[str, Any]] = {}
     with csv_path.open("r", encoding="utf-8", newline="") as f:
         reader = csv.DictReader(f)

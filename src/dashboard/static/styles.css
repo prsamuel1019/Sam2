@@ -2,11 +2,11 @@
   --bg: #090e1a;
   --panel: #111827;
   --panel-2: #1e293b;
-  --border: #334155;
+  --border: #64748b;
   --text: #f8fafc;
   --muted: #cbd5e1;
-  --blue: #3b82f6;
-  --red: #ef4444;
+  --blue: #60a5fa;
+  --red: #f87171;
   --gold: #fde047;
   --green: #22c55e;
   --focus: #38bdf8;
@@ -97,12 +97,14 @@ body {
 .tab-btn {
   background: transparent;
   color: var(--muted);
-  border: none;
-  padding: 6px 11px;
+  border: 1px solid transparent;
+  padding: 8px 12px;
   border-radius: 7px;
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
+  min-height: 44px;
+  min-width: 44px;
 }
 
 .tab-btn[aria-selected="true"] {
@@ -121,12 +123,13 @@ select, button {
   background: var(--panel-2);
   color: var(--text);
   border: 1px solid var(--border);
-  padding: 6px 10px;
+  padding: 8px 12px;
   border-radius: 8px;
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  min-block-size: 28px;
+  min-height: 44px;
+  min-width: 44px;
 }
 
 button.primary {
@@ -158,6 +161,38 @@ button.autoplay-on {
   grid-template-columns: minmax(210px, clamp(220px, 34vw, 350px)) minmax(0, 1fr);
   gap: 12px;
   align-items: start;
+}
+
+.status-banners {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mode-panel .mode-desc {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.ws-alert {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--red);
+  background: #450a0a;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+[hidden] {
+  display: none !important;
 }
 
 .phone-frame {
@@ -276,8 +311,12 @@ canvas#arenaCanvas {
 }
 
 .card-slot.unaffordable {
-  opacity: 0.55;
-  filter: grayscale(0.85);
+  background: #111827;
+  border: 2px dashed #64748b;
+}
+
+.card-slot.unaffordable .card-cost {
+  background: #475569;
 }
 
 .card-cost {
@@ -310,12 +349,12 @@ canvas#arenaCanvas {
   margin-top: 1px;
 }
 
-.card-state.ready { color: #4ade80; }
-.card-state.timeout { color: #cbd5e1; }
+.card-state.ready { color: #86efac; }
+.card-state.timeout { color: #f1f5f9; }
 
 .card-conf {
   font-size: 9px;
-  color: #7dd3fc;
+  color: #bae6fd;
   font-weight: 700;
   margin-top: 1px;
 }
@@ -573,5 +612,29 @@ th {
   .phone-frame {
     max-width: 300px;
     margin: 0 auto;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --border: #94a3b8;
+    --muted: #f8fafc;
+    --focus: #7dd3fc;
+  }
+  .panel, select, button {
+    border-width: 2px;
+  }
+}
+
+@media (forced-colors: active) {
+  .panel, .kpi, .tab-btn, select, button, .ws-alert {
+    border: 1px solid ButtonText;
+    forced-color-adjust: auto;
+  }
+  .tab-btn[aria-selected="true"], button.primary {
+    border: 2px solid Highlight;
+  }
+  :focus-visible {
+    outline: 3px solid Highlight;
   }
 }

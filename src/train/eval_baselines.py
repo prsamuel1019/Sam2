@@ -27,6 +27,7 @@ def evaluate_policy(
     opponent_mode: str = "curriculum",
     seed: int = 1000,
 ) -> dict[str, float | str]:
+    """Evaluate a random, scripted, or checkpointed policy over multiple matches."""
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model = None
     if mode == "model":
@@ -96,6 +97,7 @@ def evaluate_policy(
 
 
 def main() -> None:
+    """CLI entry point to benchmark policies and export summary plots and JSON."""
     parser = argparse.ArgumentParser(description="Benchmark baselines vs trained checkpoints")
     parser.add_argument("--episodes", type=int, default=20)
     parser.add_argument("--opponent-mode", type=str, default="curriculum")
@@ -132,14 +134,15 @@ def main() -> None:
             f"| Crowns={r['avg_player_crowns']:.2f}-{r['avg_enemy_crowns']:.2f} | Latency={r['mean_latency_ms']:.2f}ms"
         )
 
-    names = [r["name"] for r in results]
-    win_rates = [r["win_rate"] * 100.0 for r in results]
+    names = [str(r["name"]) for r in results]
+    win_rates = [float(r["win_rate"]) * 100.0 for r in results]
     fig, ax = plt.subplots(figsize=(9, 4))
-    bars = ax.bar(names, win_rates, color=["#94a3b8", "#f59e0b", "#ef4444", "#3b82f6", "#16a34a", "#059669"][: len(names)])
+    palette = ["#94a3b8", "#f59e0b", "#ef4444", "#3b82f6", "#16a34a", "#059669"][: len(names)]
+    bars = ax.bar(names, win_rates, color=palette)
     ax.set_ylabel("Win Rate (%)")
     ax.set_title(f"Baseline & Training Progression Comparison ({args.episodes} Matches Each)")
     ax.set_ylim(0, 105)
-    for bar, val in zip(bars, win_rates):
+    for bar, val in zip(bars, win_rates, strict=True):
         ax.text(bar.get_x() + bar.get_width() / 2, val + 2, f"{val:.1f}%", ha="center", fontsize=9)
     plt.xticks(rotation=15, ha="right")
     plt.tight_layout()

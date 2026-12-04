@@ -1,0 +1,9 @@
+.git
+.venv/
+__pycache__/
+*.pyc
+*.pptx
+*.pdf
+logs/video_frames/
+logs/ppt_assets/
+tests/

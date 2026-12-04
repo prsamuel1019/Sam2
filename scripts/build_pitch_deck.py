@@ -610,11 +610,11 @@ def build_deck() -> Path:
         ("5 + 576 + 1", "Card + Tile + Value Heads", GOLD),
         ("WAIT Token", "Explicit Elixir Patience", EMERALD),
     ]
-    for i, (v, l, col) in enumerate(specs):
+    for i, (v, label, col) in enumerate(specs):
         sx = 0.55 + i * 2.49
         add_rect(s6, sx, 5.90, 2.36, 0.98, CARD_BG, col, border_pt=1.0, rounded=True)
         add_text_box(s6, sx + 0.10, 5.98, 2.16, 0.38, v, font_size=16, color=col, bold=True, align=PP_ALIGN.CENTER)
-        add_text_box(s6, sx + 0.10, 6.40, 2.16, 0.38, l, font_size=10.5, color=TEXT_LIGHT, align=PP_ALIGN.CENTER)
+        add_text_box(s6, sx + 0.10, 6.40, 2.16, 0.38, label, font_size=10.5, color=TEXT_LIGHT, align=PP_ALIGN.CENTER)
 
     # Right: Reward Shaping Breakdown
     add_card_with_accent(s6, 8.10, 1.58, 4.68, 5.30, EMERALD, "Tactical Reward Shaping", "ANTI-SPAM & TRADE SIGNALS")
@@ -784,7 +784,7 @@ def build_deck() -> Path:
         "Slide 8: Walk judges through the live FastAPI + WebSocket dashboard running alongside BlueStacks: 18x32 heatmap, Card 1-4 vs WAIT bars, and telemetry.",
         "Slide 9: Summarize the tech stack (PyTorch, Gymnasium, OpenCV, ADB/BlueStacks, FastAPI, Docker) and confirm live Training Camp demo readiness.",
     ]
-    for slide, note in zip(prs.slides, notes):
+    for slide, note in zip(prs.slides, notes, strict=True):
         slide.notes_slide.notes_text_frame.text = note
 
     prs.save(str(OUT_PPTX))

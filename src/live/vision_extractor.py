@@ -224,11 +224,19 @@ class VisionStateExtractor:
         ax1, ay1, ax2, ay2 = norm_box_to_pixels(self.calib.arena_norm, w, h)
         arena = frame_bgr[ay1:ay2, ax1:ax2]
         towers = {
-            (0, "left"): TowerSnapshot(team=0, kind="left", x=3.5, y=25.5, hp=PRINCESS_MAX_HP, max_hp=PRINCESS_MAX_HP),
-            (0, "right"): TowerSnapshot(team=0, kind="right", x=14.5, y=25.5, hp=PRINCESS_MAX_HP, max_hp=PRINCESS_MAX_HP),
+            (0, "left"): TowerSnapshot(
+                team=0, kind="left", x=3.5, y=25.5, hp=PRINCESS_MAX_HP, max_hp=PRINCESS_MAX_HP
+            ),
+            (0, "right"): TowerSnapshot(
+                team=0, kind="right", x=14.5, y=25.5, hp=PRINCESS_MAX_HP, max_hp=PRINCESS_MAX_HP
+            ),
             (0, "king"): TowerSnapshot(team=0, kind="king", x=9.0, y=29.0, hp=KING_MAX_HP, max_hp=KING_MAX_HP),
-            (1, "left"): TowerSnapshot(team=1, kind="left", x=3.5, y=6.5, hp=PRINCESS_MAX_HP, max_hp=PRINCESS_MAX_HP),
-            (1, "right"): TowerSnapshot(team=1, kind="right", x=14.5, y=6.5, hp=PRINCESS_MAX_HP, max_hp=PRINCESS_MAX_HP),
+            (1, "left"): TowerSnapshot(
+                team=1, kind="left", x=3.5, y=6.5, hp=PRINCESS_MAX_HP, max_hp=PRINCESS_MAX_HP
+            ),
+            (1, "right"): TowerSnapshot(
+                team=1, kind="right", x=14.5, y=6.5, hp=PRINCESS_MAX_HP, max_hp=PRINCESS_MAX_HP
+            ),
             (1, "king"): TowerSnapshot(team=1, kind="king", x=9.0, y=2.5, hp=KING_MAX_HP, max_hp=KING_MAX_HP),
         }
         if arena.size == 0:

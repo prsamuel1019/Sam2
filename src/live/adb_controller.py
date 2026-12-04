@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import ctypes
-import re
 import shutil
 import subprocess
 import time
 from typing import Any
 
 from src.live.calibration import (
+    SAFE_SERIAL_RE,
     EmulatorCalibration,
     compute_playfield_rect,
     find_clash_window,
@@ -19,7 +19,7 @@ from src.live.calibration import (
     tile_to_playfield_norm,
 )
 
-_SAFE_SERIAL_RE = re.compile(r"^[A-Za-z0-9.:_-]{1,64}$")
+_SAFE_SERIAL_RE = SAFE_SERIAL_RE
 
 
 def _resolve_adb_path() -> str:
@@ -88,7 +88,7 @@ class ADBController:
         """Connect to ADB device if using ADB mode; returns True immediately for Win32/dry-run."""
         if self.dry_run or self.input_mode == "win32":
             return True
-        res = subprocess.run(
+        res = subprocess.run(  # nosec B603 - fixed arg list; resolved adb path and regex-validated serial
             [_resolve_adb_path(), "connect", self.calib.adb_serial],
             capture_output=True,
             text=True,
@@ -139,14 +139,14 @@ class ADBController:
         sx, sy = slot_to_adb_coords(card_slot, self.calib)
         tx, ty = tile_to_adb_coords(tile_x, tile_y, self.calib)
         adb_exe = _resolve_adb_path()
-        subprocess.run(
+        subprocess.run(  # nosec B603 - fixed arg list; validated serial and integer screen coordinates
             [adb_exe, "-s", self.calib.adb_serial, "shell", "input", "tap", str(sx), str(sy)],
             capture_output=True,
             timeout=2,
             check=False,
         )
         time.sleep(0.06)
-        subprocess.run(
+        subprocess.run(  # nosec B603 - fixed arg list; validated serial and integer screen coordinates
             [adb_exe, "-s", self.calib.adb_serial, "shell", "input", "tap", str(tx), str(ty)],
             capture_output=True,
             timeout=2,

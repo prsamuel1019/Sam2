@@ -11,18 +11,31 @@ let losses = 0;
 let lastWinnerSent = -2;
 let allCards = [];
 let defaultDeck = [];
+let intentionalClose = false;
+let lastDrawTs = 0;
 
+const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
 const canvas = document.getElementById("arenaCanvas");
 const ctx = canvas.getContext("2d");
 
 function switchMode(mode) {
   currentMode = mode;
-  document.getElementById("tabReal").setAttribute("aria-selected", String(mode === "real"));
-  document.getElementById("tabSim").setAttribute("aria-selected", String(mode === "sim"));
-  document.getElementById("autoPlayBtn").classList.toggle("hidden", mode !== "real");
-  document.getElementById("teachRow").classList.toggle("hidden", mode !== "real");
-  document.getElementById("oppSelectWrap").classList.toggle("hidden", mode !== "sim");
-  document.getElementById("speedSelectWrap").classList.toggle("hidden", mode !== "sim");
+  const tabReal = document.getElementById("tabReal");
+  const tabSim = document.getElementById("tabSim");
+  const panelReal = document.getElementById("panelReal");
+  const panelSim = document.getElementById("panelSim");
+  const isReal = mode === "real";
+
+  tabReal.setAttribute("aria-selected", String(isReal));
+  tabSim.setAttribute("aria-selected", String(!isReal));
+  tabReal.setAttribute("tabindex", isReal ? "0" : "-1");
+  tabSim.setAttribute("tabindex", isReal ? "-1" : "0");
+  panelReal.hidden = !isReal;
+  panelSim.hidden = isReal;
+
+  document.getElementById("autoPlayBtn").classList.toggle("hidden", !isReal);
+  document.getElementById("oppSelectWrap").classList.toggle("hidden", isReal);
+  document.getElementById("speedSelectWrap").classList.toggle("hidden", isReal);
   connectWS();
 }
 
@@ -469,15 +482,47 @@ function updateDockAndHUD(msg) {
 }
 
 function connectWS() {
-  if (ws) ws.close();
+  if (ws) {
+    intentionalClose = true;
+    ws.close();
+  }
   const opp = document.getElementById("oppSelect").value;
   const spd = document.getElementById("speedSelect").value;
   const proto = location.protocol === "https:" ? "wss" : "ws";
-  ws = new WebSocket(`${proto}://${location.host}/ws/battle?mode=${currentMode}&opponent=${opp}&speed=${spd}&dry_run=${!autoPlay}`);
-  ws.onmessage = (ev) => {
+  const socket = new WebSocket(`${proto}://${location.host}/ws/battle?mode=${currentMode}&opponent=${opp}&speed=${spd}&dry_run=${!autoPlay}`);
+  ws = socket;
+
+  const wsAlert = document.getElementById("wsAlert");
+  const wsAlertText = document.getElementById("wsAlertText");
+  const wsAnnounce = document.getElementById("wsAnnounce");
+
+  socket.onopen = () => {
+    intentionalClose = false;
+    wsAlert.classList.add("hidden");
+    const modeLabel = currentMode === "real" ? "Real Clash Royale Mirror" : "AI Simulator Arena";
+    wsAnnounce.textContent = `Stream started in ${modeLabel} mode.`;
+  };
+
+  socket.onerror = () => {
+    if (ws !== socket || intentionalClose) return;
+    wsAlertText.textContent = "Connection lost. Press Retry Connection to reconnect.";
+    wsAlert.classList.remove("hidden");
+  };
+
+  socket.onclose = () => {
+    if (ws !== socket || intentionalClose) return;
+    wsAlertText.textContent = "Connection lost. Press Retry Connection to reconnect.";
+    wsAlert.classList.remove("hidden");
+  };
+
+  socket.onmessage = (ev) => {
     if (paused) return;
     const msg = JSON.parse(ev.data);
-    drawArena(msg);
+    const now = performance.now();
+    if (!reducedMotionQuery.matches || now - lastDrawTs >= 400) {
+      drawArena(msg);
+      lastDrawTs = now;
+    }
     updateDockAndHUD(msg);
   };
 }
@@ -485,15 +530,21 @@ function connectWS() {
 function bindEvents() {
   const tabReal = document.getElementById("tabReal");
   const tabSim = document.getElementById("tabSim");
+  const tabs = [tabReal, tabSim];
   tabReal.addEventListener("click", () => switchMode("real"));
   tabSim.addEventListener("click", () => switchMode("sim"));
 
-  [tabReal, tabSim].forEach((tab) => {
+  tabs.forEach((tab, idx) => {
     tab.addEventListener("keydown", (e) => {
-      if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
-        const nextTab = tab === tabReal ? tabSim : tabReal;
-        nextTab.focus();
-        nextTab.click();
+      let targetTab = null;
+      if (e.key === "ArrowRight") targetTab = tabs[(idx + 1) % tabs.length];
+      else if (e.key === "ArrowLeft") targetTab = tabs[(idx - 1 + tabs.length) % tabs.length];
+      else if (e.key === "Home") targetTab = tabs[0];
+      else if (e.key === "End") targetTab = tabs[tabs.length - 1];
+      if (targetTab) {
+        e.preventDefault();
+        targetTab.focus();
+        targetTab.click();
       }
     });
   });
@@ -502,6 +553,7 @@ function bindEvents() {
   document.getElementById("heatmapBtn").addEventListener("click", toggleHeatmap);
   document.getElementById("pauseBtn").addEventListener("click", togglePause);
   document.getElementById("reconnectBtn").addEventListener("click", connectWS);
+  document.getElementById("wsRetryBtn").addEventListener("click", connectWS);
   document.getElementById("resetDeckBtn").addEventListener("click", resetStarterDeck);
   document.getElementById("saveDeckBtn").addEventListener("click", saveDeck);
   document.getElementById("teachBtn").addEventListener("click", teachSlotCard);

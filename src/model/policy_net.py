@@ -6,7 +6,7 @@ import torch
 import torch.nn as nn
 from torch.distributions import Categorical
 
-from src.env.state_encoder import ARENA_H, ARENA_W, GRID_CHANNELS, NUM_TILES, SCALAR_DIM
+from src.env.state_encoder import ARENA_H, ARENA_W, GRID_CHANNELS, SCALAR_DIM
 
 MAX_PARAM_BUDGET = 10_000_000
 
@@ -104,9 +104,11 @@ class ClashPolicyNet(nn.Module):
             raise ValueError(f"Parameter count {param_count} exceeds {MAX_PARAM_BUDGET}")
 
     def count_parameters(self) -> int:
+        """Return total number of trainable scalar parameters."""
         return sum(p.numel() for p in self.parameters() if p.requires_grad)
 
     def encode(self, grid: torch.Tensor, scalars: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """Encode spatial grid and scalar state into feature map and joint embedding."""
         feat_map = self.spatial_conv(grid)  # (B, 128, 32, 18)
         pooled = self.spatial_pool(feat_map)
         scal = self.scalar_mlp(scalars)
@@ -114,6 +116,7 @@ class ClashPolicyNet(nn.Module):
         return feat_map, joint
 
     def card_logits(self, joint: torch.Tensor, card_mask: torch.Tensor) -> torch.Tensor:
+        """Compute masked logits over the 4 card slots and WAIT action."""
         logits = self.card_head(joint)
         return logits.masked_fill(~card_mask, -1e9)
 
@@ -146,6 +149,7 @@ class ClashPolicyNet(nn.Module):
         tile_action: torch.Tensor | None = None,
         deterministic: bool = False,
     ) -> dict[str, torch.Tensor]:
+        """Sample or select card and tile actions with log-probs, entropy, and value."""
         feat_map, joint = self.encode(grid, scalars)
         c_logits = self.card_logits(joint, card_mask)
         c_dist = Categorical(logits=c_logits)

@@ -72,6 +72,7 @@ CARD_FEATURE_DIM = 10
 
 
 def load_card_db() -> dict[str, dict[str, Any]]:
+    """Load the enriched 110-card database from JSON, rebuilding from CSV if missing."""
     if not ENRICHED_JSON_PATH.exists():
         return build_enriched_database(RAW_CSV_PATH, ENRICHED_JSON_PATH)
     return json.loads(ENRICHED_JSON_PATH.read_text(encoding="utf-8"))
@@ -81,6 +82,7 @@ CARD_DB: dict[str, dict[str, Any]] = load_card_db()
 
 
 def get_card(name: str) -> dict[str, Any]:
+    """Return enriched stats dictionary for the given card name."""
     if name not in CARD_DB:
         raise KeyError(f"Unknown card '{name}'. Available count: {len(CARD_DB)}")
     return CARD_DB[name]

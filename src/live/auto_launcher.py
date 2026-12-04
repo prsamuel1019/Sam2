@@ -18,6 +18,7 @@ ROOT_DIR = Path(__file__).resolve().parents[2]
 
 
 def is_port_open(host: str = "127.0.0.1", port: int = 8000) -> bool:
+    """Return True if a TCP listener is accepting connections on host:port."""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.settimeout(0.5)
         return s.connect_ex((host, port)) == 0
@@ -36,35 +37,43 @@ def _terminate_port_listeners(port: int) -> None:
 
 
 def ensure_dashboard_running(port: int = 8000, force_restart: bool = False) -> subprocess.Popen | None:
-    if is_port_open("127.0.0.1", port):
+    """Ensure the local FastAPI dashboard process is listening on port."""
+    port_num = int(port)
+    if not 1 <= port_num <= 65535:
+        raise ValueError(f"Port must be 1..65535, got {port_num}")
+    if is_port_open("127.0.0.1", port_num):
         if not force_restart:
             return None
-        _terminate_port_listeners(port)
+        _terminate_port_listeners(port_num)
         time.sleep(0.5)
-    proc = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "src.dashboard.app:app", "--host", "127.0.0.1", "--port", str(port)],
+    proc = subprocess.Popen(  # nosec B603 - fixed uvicorn module invocation with validated local port
+        [sys.executable, "-m", "uvicorn", "src.dashboard.app:app", "--host", "127.0.0.1", "--port", str(port_num)],
         cwd=str(ROOT_DIR),
     )
     for _ in range(30):
-        if is_port_open("127.0.0.1", port):
+        if is_port_open("127.0.0.1", port_num):
             break
         time.sleep(0.25)
     return proc
 
 
 def open_chrome_dashboard(url: str) -> None:
+    """Open the dashboard URL in Chrome if installed, otherwise default browser."""
+    if not url.startswith(("http://127.0.0.1:", "http://localhost:")):
+        raise ValueError("Refusing to open non-local dashboard URL")
     chrome_paths = [
         r"C:\Program Files\Google\Chrome\Application\chrome.exe",
         r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
     ]
     for cp in chrome_paths:
         if Path(cp).exists():
-            subprocess.Popen([cp, url])
+            subprocess.Popen([cp, url])  # nosec B603 - hardcoded browser path with validated local URL
             return
     webbrowser.open(url)
 
 
 def main() -> None:
+    """CLI entry point to launch and optionally watch for the Clash Royale window."""
     parser = argparse.ArgumentParser(description="Plug-and-play Clash Royale AI Launcher")
     parser.add_argument("--watch", action="store_true", help="Wait until Clash Royale window opens, then open Chrome")
     parser.add_argument("--port", type=int, default=8000)

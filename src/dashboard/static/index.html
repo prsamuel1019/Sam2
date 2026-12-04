@@ -17,8 +17,8 @@
     </div>
 
     <nav class="tabs" role="tablist" aria-label="Dashboard Modes">
-      <button id="tabReal" type="button" class="tab-btn" role="tab" aria-selected="false">Real Clash Royale Mirror</button>
-      <button id="tabSim" type="button" class="tab-btn" role="tab" aria-selected="true">AI Simulator Arena</button>
+      <button id="tabReal" type="button" class="tab-btn" role="tab" aria-selected="false" aria-controls="panelReal" tabindex="-1">Real Clash Royale Mirror</button>
+      <button id="tabSim" type="button" class="tab-btn" role="tab" aria-selected="true" aria-controls="panelSim" tabindex="0">AI Simulator Arena</button>
     </nav>
 
     <div class="controls" role="toolbar" aria-label="Playback and Agent Controls">
@@ -30,7 +30,6 @@
           <option value="self_play">Opponent: AI Self-Play</option>
           <option value="bridge_spam">Opponent: Bridge Spam</option>
           <option value="heavy_push">Opponent: Heavy Beatdown</option>
-          <option value="hog_cycle">Opponent: Hog Cycle</option>
           <option value="balanced">Opponent: Balanced</option>
         </select>
       </span>
@@ -49,6 +48,35 @@
   </header>
 
   <main id="main-content" class="layout">
+    <div class="status-banners">
+      <div id="wsAnnounce" class="visually-hidden" role="status" aria-live="polite"></div>
+      <div id="wsAlert" class="ws-alert hidden" role="alert" aria-live="assertive">
+        <span id="wsAlertText">Connection lost</span>
+        <button id="wsRetryBtn" type="button" class="primary">Retry Connection</button>
+      </div>
+      <section id="panelReal" class="panel mode-panel" role="tabpanel" aria-labelledby="tabReal" tabindex="0" hidden>
+        <h2>Real Clash Royale Mirror &amp; Card CV Calibration</h2>
+        <div class="teach-row" id="teachRow">
+          <span>Card CV Calibration:</span>
+          <label class="visually-hidden" for="teachSlot">Hand Slot</label>
+          <select id="teachSlot">
+            <option value="0">Slot 1</option>
+            <option value="1">Slot 2</option>
+            <option value="2">Slot 3</option>
+            <option value="3">Slot 4</option>
+          </select>
+          <label class="visually-hidden" for="teachCard">Card Name</label>
+          <select id="teachCard"></select>
+          <button id="teachBtn" type="button">Save Card Template</button>
+          <span id="teachStatus" aria-live="polite"></span>
+        </div>
+      </section>
+      <section id="panelSim" class="panel mode-panel" role="tabpanel" aria-labelledby="tabSim" tabindex="0">
+        <h2>AI Simulator Arena</h2>
+        <p class="mode-desc">Streaming live headless 18×32 simulator matches with card confidence and placement heatmaps.</p>
+      </section>
+    </div>
+
     <section class="phone-frame" aria-labelledby="arenaHeading">
       <h2 id="arenaHeading" class="visually-hidden">Tactical Arena Viewport</h2>
       <div class="arena-hud-top">
@@ -98,20 +126,6 @@
           </span>
         </h2>
         <div class="deck-grid" id="deckGrid"></div>
-        <div class="teach-row hidden" id="teachRow">
-          <span>Card CV Calibration:</span>
-          <label class="visually-hidden" for="teachSlot">Hand Slot</label>
-          <select id="teachSlot">
-            <option value="0">Slot 1</option>
-            <option value="1">Slot 2</option>
-            <option value="2">Slot 3</option>
-            <option value="3">Slot 4</option>
-          </select>
-          <label class="visually-hidden" for="teachCard">Card Name</label>
-          <select id="teachCard"></select>
-          <button id="teachBtn" type="button">Save Card Template</button>
-          <span id="teachStatus" aria-live="polite"></span>
-        </div>
       </section>
 
       <div class="mid-grid">

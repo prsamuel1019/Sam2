@@ -7,7 +7,7 @@ from src.env.cr_sim import ClashRoyaleSimEnv
 from src.env.state_encoder import ARENA_H, ARENA_W, GRID_CHANNELS, NUM_TILES, SCALAR_DIM
 
 
-def test_card_db_populated_from_csv():
+def test_card_db_populated_from_csv() -> None:
     assert len(CARD_DB) >= 90
     for name in PLAYER_DEFAULT_DECK:
         assert name in CARD_DB
@@ -16,7 +16,7 @@ def test_card_db_populated_from_csv():
         assert np.all(np.isfinite(feat))
 
 
-def test_sim_env_reset_and_step():
+def test_sim_env_reset_and_step() -> None:
     env = ClashRoyaleSimEnv(opponent_mode="bridge_spam", seed=42)
     obs, _ = env.reset()
     assert obs["grid"].shape == (GRID_CHANNELS, ARENA_H, ARENA_W)
@@ -39,7 +39,7 @@ def test_sim_env_reset_and_step():
     assert "player_crowns" in info and "enemy_crowns" in info
 
 
-def test_center_pull_aggro_mechanic():
+def test_center_pull_aggro_mechanic() -> None:
     env = ClashRoyaleSimEnv(opponent_mode="noop", seed=42)
     env.reset()
     # Spawn enemy Mini P.E.K.K.A at left lane (3.5, 20.0) and friendly Knight in center (7.5, 20.5)

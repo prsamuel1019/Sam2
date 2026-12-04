@@ -15,7 +15,7 @@ try:
 except ImportError:
     mss = None
 
-from src.live.calibration import EmulatorCalibration, compute_playfield_rect, find_clash_window
+from src.live.calibration import SAFE_SERIAL_RE, EmulatorCalibration, compute_playfield_rect, find_clash_window
 
 
 class ScreenCapture:
@@ -27,6 +27,8 @@ class ScreenCapture:
         use_adb_screencap: bool = False,
         auto_detect_window: bool = True,
     ) -> None:
+        if not SAFE_SERIAL_RE.match(calib.adb_serial):
+            raise ValueError(f"Invalid ADB serial format: {calib.adb_serial}")
         self.calib = calib
         self.use_adb_screencap = use_adb_screencap
         self.auto_detect_window = auto_detect_window
@@ -34,11 +36,12 @@ class ScreenCapture:
         self.last_window_info: dict[str, Any] | None = None
 
     def grab_bgr(self, crop_playfield: bool = True) -> np.ndarray:
+        """Capture a BGR frame from the Clash Royale window or ADB screencap."""
         if self.use_adb_screencap:
             adb_exe = shutil.which("adb")
             if adb_exe is None:
                 raise FileNotFoundError("adb executable not found on PATH")
-            proc = subprocess.run(
+            proc = subprocess.run(  # nosec B603 - fixed arg list; resolved adb path and validated serial
                 [adb_exe, "-s", self.calib.adb_serial, "exec-out", "screencap", "-p"],
                 capture_output=True,
                 timeout=3,
@@ -73,6 +76,7 @@ class ScreenCapture:
         return frame
 
     def close(self) -> None:
+        """Release underlying MSS screen capture handles."""
         if self._sct is not None:
             self._sct.close()
             self._sct = None
