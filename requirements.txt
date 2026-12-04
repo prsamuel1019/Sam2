@@ -11,3 +11,4 @@ websockets>=13.0
 matplotlib>=3.9.0
 pytest>=8.0.0
 tensorboard>=2.18.0
+psutil>=6.0.0

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ctypes
 import re
+import shutil
 import subprocess
 import time
 from typing import Any
@@ -19,6 +20,14 @@ from src.live.calibration import (
 )
 
 _SAFE_SERIAL_RE = re.compile(r"^[A-Za-z0-9.:_-]{1,64}$")
+
+
+def _resolve_adb_path() -> str:
+    """Resolve full path to adb executable on PATH or raise FileNotFoundError."""
+    adb_exe = shutil.which("adb")
+    if adb_exe is None:
+        raise FileNotFoundError("adb executable not found on PATH")
+    return adb_exe
 
 
 def _ensure_foreground(hwnd: int | None) -> bool:
@@ -80,7 +89,7 @@ class ADBController:
         if self.dry_run or self.input_mode == "win32":
             return True
         res = subprocess.run(
-            ["adb", "connect", self.calib.adb_serial],
+            [_resolve_adb_path(), "connect", self.calib.adb_serial],
             capture_output=True,
             text=True,
             timeout=4,
@@ -129,15 +138,16 @@ class ADBController:
 
         sx, sy = slot_to_adb_coords(card_slot, self.calib)
         tx, ty = tile_to_adb_coords(tile_x, tile_y, self.calib)
+        adb_exe = _resolve_adb_path()
         subprocess.run(
-            ["adb", "-s", self.calib.adb_serial, "shell", "input", "tap", str(sx), str(sy)],
+            [adb_exe, "-s", self.calib.adb_serial, "shell", "input", "tap", str(sx), str(sy)],
             capture_output=True,
             timeout=2,
             check=False,
         )
         time.sleep(0.06)
         subprocess.run(
-            ["adb", "-s", self.calib.adb_serial, "shell", "input", "tap", str(tx), str(ty)],
+            [adb_exe, "-s", self.calib.adb_serial, "shell", "input", "tap", str(tx), str(ty)],
             capture_output=True,
             timeout=2,
             check=False,

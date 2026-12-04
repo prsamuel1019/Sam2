@@ -5,170 +5,58 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="description" content="Accessible real-time Clash Royale Deep Learning agent dashboard with 18x32 spatial placement heatmap and telemetry." />
   <title>ClashRoyale-RL — Accessible Tactical Arena &amp; Heatmap Dashboard</title>
-  <style>
-    :root {
-      --bg: #090e1a;
-      --panel: #111827;
-      --panel-2: #1e293b;
-      --border: #334155;
-      --text: #f8fafc;
-      --muted: #cbd5e1;
-      --blue: #3b82f6;
-      --red: #ef4444;
-      --gold: #fde047;
-      --green: #22c55e;
-      --focus: #38bdf8;
-    }
-    * { box-sizing: border-box; font-family: "Inter", "Segoe UI", system-ui, sans-serif; }
-    body { margin: 0; background: radial-gradient(circle at top, #172554 0%, var(--bg) 55%); color: var(--text); padding: clamp(8px, 1.5vw, 18px); overflow-x: hidden; }
-    .skip-link { position: absolute; left: -9999px; top: 8px; background: #1d4ed8; color: #ffffff; padding: 8px 14px; border-radius: 6px; font-weight: 700; z-index: 100; }
-    .skip-link:focus { left: 16px; }
-    :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
-    @media (prefers-reduced-motion: reduce) {
-      *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
-    }
-
-    .topbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 10px; }
-    .brand h1 { margin: 0; font-size: clamp(15px, 1.8vw, 20px); font-weight: 800; }
-    .brand .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
-    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: #1d4ed8; color: #ffffff; margin-right: 6px; }
-
-    .tabs { display: flex; gap: 4px; background: var(--panel); border: 1px solid var(--border); padding: 4px; border-radius: 10px; }
-    .tab-btn { background: transparent; color: var(--muted); border: none; padding: 6px 11px; border-radius: 7px; font-size: 12px; font-weight: 700; cursor: pointer; }
-    .tab-btn[aria-selected="true"] { background: #1d4ed8; color: #ffffff; }
-
-    .controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-    select, button { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); padding: 6px 10px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer; }
-    button.primary { background: #1d4ed8; border-color: #3b82f6; color: #ffffff; }
-    button.toggle-on { background: #92400e; border-color: #f59e0b; color: #ffffff; }
-    button.autoplay-off { background: #166534; border-color: #22c55e; color: #ffffff; }
-    button.autoplay-on { background: #b91c1c; border-color: #ef4444; color: #ffffff; }
-
-    .layout { display: grid; grid-template-columns: minmax(210px, clamp(220px, 34vw, 350px)) minmax(0, 1fr); gap: 12px; align-items: start; }
-    .phone-frame {
-      width: 100%;
-      background: linear-gradient(180deg, #1f2937 0%, #0f172a 100%);
-      border: 2px solid #475569;
-      border-radius: 16px;
-      padding: 8px;
-      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
-    }
-    .arena-hud-top {
-      display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;
-      padding: 5px 8px; background: #0f172a;
-      border-radius: 9px 9px 4px 4px; border: 1px solid var(--border); margin-bottom: 5px; font-size: 11px;
-    }
-    .crown-box { display: flex; align-items: center; gap: 6px; font-weight: 800; }
-    .crown-ally { color: #93c5fd; }
-    .crown-enemy { color: #fca5a5; }
-    .timer-box { text-align: right; font-weight: 800; font-variant-numeric: tabular-nums; }
-    .double-elixir { display: none; font-size: 10px; color: #f0abfc; font-weight: 800; }
-    canvas#arenaCanvas {
-      width: 100%;
-      max-height: 58vh;
-      aspect-ratio: 9 / 16;
-      height: auto;
-      display: block;
-      margin: 0 auto;
-      border-radius: 8px;
-      border: 2px solid #475569;
-      background: #166534;
-    }
-
-    .hand-dock { margin-top: 6px; background: #0f172a; border: 1px solid var(--border); border-radius: 9px; padding: 6px; }
-    .hand-row { display: grid; grid-template-columns: minmax(38px, 46px) repeat(4, minmax(0, 1fr)); gap: 4px; align-items: stretch; }
-    .next-card { background: #1e293b; border: 1px dashed #64748b; border-radius: 6px; padding: 3px; text-align: center; display: flex; flex-direction: column; justify-content: center; font-size: 9px; color: var(--muted); overflow: hidden; }
-    .card-slot { position: relative; background: #1e293b; border: 2px solid #475569; border-radius: 7px; padding: 5px 2px; text-align: center; min-width: 0; }
-    .card-slot.active-play { border-color: var(--gold); box-shadow: 0 0 10px rgba(253, 224, 71, 0.5); }
-    .card-slot.unaffordable { opacity: 0.55; filter: grayscale(0.85); }
-    .card-cost { position: absolute; top: -5px; left: -3px; width: 17px; height: 17px; border-radius: 50%; background: #9333ea; border: 1.5px solid #ffffff; color: #ffffff; font-size: 10px; font-weight: 800; line-height: 14px; }
-    .card-name { font-size: 10px; font-weight: 700; margin-top: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .card-state { font-size: 9px; font-weight: 700; margin-top: 1px; }
-    .card-conf { font-size: 9px; color: #7dd3fc; font-weight: 700; margin-top: 1px; }
-
-    .elixir-wrap { margin-top: 6px; display: flex; align-items: center; gap: 6px; }
-    .elixir-drop { width: 22px; height: 22px; border-radius: 50%; background: #a21caf; border: 2px solid #ffffff; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 11px; color: #ffffff; flex-shrink: 0; }
-    .elixir-track { position: relative; flex: 1; height: 15px; background: #020617; border: 1.5px solid #64748b; border-radius: 999px; overflow: hidden; }
-    .elixir-fill { height: 100%; background: linear-gradient(90deg, #9333ea 0%, #e879f9 100%); transition: width 0.12s linear; }
-
-    .right-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-    .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 11px 13px; min-width: 0; }
-    .panel h2 { margin: 0 0 8px; font-size: 14px; font-weight: 700; color: #f8fafc; display: flex; flex-wrap: wrap; gap: 6px; justify-content: space-between; align-items: center; }
-
-    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 7px; }
-    .kpi { background: #0b1220; border: 1px solid var(--border); padding: 8px; border-radius: 7px; }
-    .kpi .k { font-size: 10px; color: var(--muted); text-transform: uppercase; }
-    .kpi .v { font-size: 13px; font-weight: 800; margin-top: 2px; color: #ffffff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-    .mid-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
-    .bar-row { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; font-size: 12px; }
-    .bar-label { width: 110px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .bar-track { flex: 1; height: 12px; background: #0b1220; border-radius: 999px; overflow: hidden; }
-    .bar-fill { height: 100%; border-radius: 999px; transition: width 0.12s ease; }
-
-    .action-log { height: 120px; overflow-y: auto; background: #0b1220; border: 1px solid var(--border); border-radius: 8px; padding: 7px; font-family: ui-monospace, Consolas, monospace; font-size: 11px; line-height: 1.45; }
-    .log-play { color: #fde047; border-bottom: 1px solid #1e293b; padding: 2px 0; }
-
-    .deck-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(115px, 1fr)); gap: 6px; }
-    .deck-grid select { width: 100%; font-size: 11px; padding: 5px; }
-    .teach-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; align-items: center; font-size: 12px; color: var(--muted); }
-
-    .charts-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
-    .charts-grid img { width: 100%; border-radius: 8px; border: 1px solid var(--border); background: #ffffff; }
-    table { width: 100%; border-collapse: collapse; font-size: 11px; margin-top: 8px; }
-    th, td { padding: 5px 6px; border-bottom: 1px solid var(--border); text-align: left; }
-    th { color: var(--muted); font-size: 10px; text-transform: uppercase; }
-    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); border: 0; }
-
-    @media (max-width: 600px) { .layout { grid-template-columns: 1fr; } .phone-frame { max-width: 300px; margin: 0 auto; } }
-  </style>
+  <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
   <a href="#main-content" class="skip-link">Skip to main content</a>
 
   <header class="topbar">
     <div class="brand">
-      <h1><span class="badge">PS-AI-02</span> ClashRoyale-RL — Live Tactical Arena &amp; War Room</h1>
-      <p class="sub">From-Scratch `690K` Actor-Critic (`ppo_best.pt`) · Supports All `110` Cards · Real-Time `18×32` Placement Heatmap</p>
+      <h1 id="main-heading" tabindex="-1"><span class="badge">PS-AI-02</span> ClashRoyale-RL — Live Tactical Arena &amp; War Room</h1>
+      <p class="sub">From-Scratch 690K Actor-Critic (ppo_best.pt) · Supports All 110 Cards · Real-Time 18×32 Placement Heatmap</p>
     </div>
 
     <nav class="tabs" role="tablist" aria-label="Dashboard Modes">
-      <button id="tabReal" class="tab-btn" role="tab" aria-selected="false" onclick="switchMode('real')">Real Clash Royale Mirror</button>
-      <button id="tabSim" class="tab-btn" role="tab" aria-selected="true" onclick="switchMode('sim')">AI Simulator Arena</button>
+      <button id="tabReal" type="button" class="tab-btn" role="tab" aria-selected="false">Real Clash Royale Mirror</button>
+      <button id="tabSim" type="button" class="tab-btn" role="tab" aria-selected="true">AI Simulator Arena</button>
     </nav>
 
     <div class="controls" role="toolbar" aria-label="Playback and Agent Controls">
-      <button id="autoPlayBtn" class="autoplay-off" style="display:none;" aria-pressed="false" onclick="toggleAutoPlay()">Enable Auto-Play (Dry-Run)</button>
-      <label class="sr-only" for="oppSelect">Opponent Strategy</label>
-      <select id="oppSelect" aria-label="Opponent Strategy">
-        <option value="curriculum">Opponent: Mixed + Self-Play</option>
-        <option value="self_play">Opponent: AI Self-Play</option>
-        <option value="bridge_spam">Opponent: Bridge Spam</option>
-        <option value="heavy_push">Opponent: Heavy Beatdown</option>
-        <option value="hog_cycle">Opponent: Hog Cycle</option>
-        <option value="balanced">Opponent: Balanced</option>
-      </select>
-      <label class="sr-only" for="speedSelect">Simulation Speed</label>
-      <select id="speedSelect" aria-label="Simulation Speed">
-        <option value="1.0">Speed: 1.0x</option>
-        <option value="2.0">Speed: 2.0x</option>
-        <option value="0.5">Speed: 0.5x</option>
-      </select>
-      <button id="heatmapBtn" class="toggle-on" aria-pressed="true" onclick="toggleHeatmap()">Heatmap: ON</button>
-      <button id="pauseBtn" aria-pressed="false" onclick="togglePause()">Pause</button>
-      <button class="primary" onclick="connectWS()">Reconnect</button>
+      <button id="autoPlayBtn" type="button" class="autoplay-off hidden" aria-pressed="false">Enable Auto-Play (Dry-Run)</button>
+      <span id="oppSelectWrap">
+        <label class="visually-hidden" for="oppSelect">Opponent Strategy</label>
+        <select id="oppSelect">
+          <option value="curriculum">Opponent: Mixed + Self-Play</option>
+          <option value="self_play">Opponent: AI Self-Play</option>
+          <option value="bridge_spam">Opponent: Bridge Spam</option>
+          <option value="heavy_push">Opponent: Heavy Beatdown</option>
+          <option value="hog_cycle">Opponent: Hog Cycle</option>
+          <option value="balanced">Opponent: Balanced</option>
+        </select>
+      </span>
+      <span id="speedSelectWrap">
+        <label class="visually-hidden" for="speedSelect">Simulation Speed</label>
+        <select id="speedSelect">
+          <option value="1.0">Speed: 1.0x</option>
+          <option value="2.0">Speed: 2.0x</option>
+          <option value="0.5">Speed: 0.5x</option>
+        </select>
+      </span>
+      <button id="heatmapBtn" type="button" class="toggle-on" aria-pressed="true">Heatmap: ON</button>
+      <button id="pauseBtn" type="button" aria-pressed="false">Pause</button>
+      <button id="reconnectBtn" type="button" class="primary">Reconnect</button>
     </div>
   </header>
 
   <main id="main-content" class="layout">
-    <!-- Unified Clash Royale Tactical Arena View (Works identically for Real Match & Simulator) -->
-    <section class="phone-frame" aria-label="Tactical Arena Viewport">
+    <section class="phone-frame" aria-labelledby="arenaHeading">
+      <h2 id="arenaHeading" class="visually-hidden">Tactical Arena Viewport</h2>
       <div class="arena-hud-top">
         <div class="crown-box">
           <span class="crown-ally" id="allyCrowns">BLUE 0</span>
-          <span style="color:#94a3b8;">vs</span>
+          <span class="hud-sep">vs</span>
           <span class="crown-enemy" id="enemyCrowns">0 RED</span>
-          <span id="oppBadge" style="font-size:11px;color:#e2e8f0;background:#1e293b;padding:2px 6px;border-radius:6px;">sim</span>
+          <span id="oppBadge" class="opp-badge">sim</span>
         </div>
         <div class="timer-box">
           <div id="matchTimer">03:00</div>
@@ -178,19 +66,20 @@
 
       <canvas id="arenaCanvas" width="360" height="640" role="img" aria-label="18 by 32 Clash Royale Tactical Arena and Placement Heatmap"></canvas>
 
-      <div class="hand-dock" aria-label="Player Hand and Elixir">
+      <div class="hand-dock">
         <div class="hand-row" id="handRow"></div>
         <div class="elixir-wrap">
           <div class="elixir-drop" id="elixirNum" aria-hidden="true">5</div>
           <div class="elixir-track" id="elixirTrack" role="progressbar" aria-label="Elixir Bar" aria-valuemin="0" aria-valuemax="10" aria-valuenow="5">
-            <div class="elixir-fill" id="elixirBar" style="width:50%"></div>
+            <div class="elixir-fill" id="elixirBar"></div>
           </div>
         </div>
       </div>
     </section>
 
     <div class="right-col">
-      <section class="panel" aria-label="Model Telemetry">
+      <section class="panel" aria-labelledby="telemetryHeading">
+        <h2 id="telemetryHeading" class="visually-hidden">Model Telemetry</h2>
         <div class="kpi-grid">
           <div class="kpi"><div class="k">Checkpoint</div><div class="v" id="ckptName">-</div></div>
           <div class="kpi"><div class="k">Model Params</div><div class="v" id="paramCount">-</div></div>
@@ -203,24 +92,24 @@
       <section class="panel" aria-labelledby="deckHeading">
         <h2 id="deckHeading">
           <span>Active 8-Card Deck (All 110 Cards Supported)</span>
-          <span style="display:flex;gap:8px;">
-            <button type="button" onclick="resetStarterDeck()">Starter 8 Default</button>
-            <button type="button" class="primary" onclick="saveDeck()">Apply Deck</button>
+          <span class="deck-actions">
+            <button id="resetDeckBtn" type="button">Starter 8 Default</button>
+            <button id="saveDeckBtn" type="button" class="primary">Apply Deck</button>
           </span>
         </h2>
         <div class="deck-grid" id="deckGrid"></div>
-        <div class="teach-row" id="teachRow" style="display:none;">
-          <span>Card CV Calibration (when real cards shuffle):</span>
-          <label class="sr-only" for="teachSlot">Hand Slot</label>
-          <select id="teachSlot" aria-label="Hand Slot to Teach">
+        <div class="teach-row hidden" id="teachRow">
+          <span>Card CV Calibration:</span>
+          <label class="visually-hidden" for="teachSlot">Hand Slot</label>
+          <select id="teachSlot">
             <option value="0">Slot 1</option>
             <option value="1">Slot 2</option>
             <option value="2">Slot 3</option>
             <option value="3">Slot 4</option>
           </select>
-          <label class="sr-only" for="teachCard">Card Name</label>
-          <select id="teachCard" aria-label="Card Name to Capture"></select>
-          <button type="button" onclick="teachSlotCard()">Save Card Template</button>
+          <label class="visually-hidden" for="teachCard">Card Name</label>
+          <select id="teachCard"></select>
+          <button id="teachBtn" type="button">Save Card Template</button>
           <span id="teachStatus" aria-live="polite"></span>
         </div>
       </section>
@@ -244,442 +133,6 @@
     </div>
   </main>
 
-  <script>
-    const params = new URLSearchParams(location.search);
-    let currentMode = params.get("mode") === "real" ? "real" : "sim";
-    let ws = null;
-    let showHeatmap = true;
-    let paused = false;
-    let autoPlay = false;
-    let wins = 0, losses = 0, lastWinnerSent = -2;
-    let allCards = [], defaultDeck = [];
-
-    const canvas = document.getElementById("arenaCanvas");
-    const ctx = canvas.getContext("2d");
-
-    function switchMode(mode) {
-      currentMode = mode;
-      document.getElementById("tabReal").setAttribute("aria-selected", String(mode === "real"));
-      document.getElementById("tabSim").setAttribute("aria-selected", String(mode === "sim"));
-      document.getElementById("autoPlayBtn").style.display = mode === "real" ? "inline-block" : "none";
-      document.getElementById("teachRow").style.display = mode === "real" ? "flex" : "none";
-      document.getElementById("oppSelect").style.display = mode === "sim" ? "inline-block" : "none";
-      document.getElementById("speedSelect").style.display = mode === "sim" ? "inline-block" : "none";
-      connectWS();
-    }
-
-    function toggleAutoPlay() {
-      autoPlay = !autoPlay;
-      const btn = document.getElementById("autoPlayBtn");
-      btn.textContent = autoPlay ? "Auto-Play ACTIVE (Click to Stop)" : "Enable Auto-Play (Dry-Run)";
-      btn.className = autoPlay ? "autoplay-on" : "autoplay-off";
-      btn.setAttribute("aria-pressed", String(autoPlay));
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ action: "set_autoplay", enabled: autoPlay }));
-      }
-    }
-
-    function toggleHeatmap() {
-      showHeatmap = !showHeatmap;
-      const btn = document.getElementById("heatmapBtn");
-      btn.textContent = showHeatmap ? "Heatmap: ON" : "Heatmap: OFF";
-      btn.className = showHeatmap ? "toggle-on" : "";
-      btn.setAttribute("aria-pressed", String(showHeatmap));
-    }
-
-    function togglePause() {
-      paused = !paused;
-      const btn = document.getElementById("pauseBtn");
-      btn.textContent = paused ? "Resume" : "Pause";
-      btn.setAttribute("aria-pressed", String(paused));
-    }
-
-    document.addEventListener("keydown", (e) => {
-      if (e.target.tagName === "SELECT" || e.target.tagName === "INPUT") return;
-      if (e.key.toLowerCase() === "h") toggleHeatmap();
-      else if (e.key.toLowerCase() === "p") togglePause();
-    });
-
-    async function loadDeckPicker() {
-      const res = await fetch("/api/cards");
-      const data = await res.json();
-      allCards = data.cards;
-      defaultDeck = data.default_deck;
-      renderDeckSelects(data.active_deck);
-      const teachSel = document.getElementById("teachCard");
-      teachSel.replaceChildren();
-      allCards.forEach(c => {
-        const opt = document.createElement("option");
-        opt.value = c.name;
-        opt.textContent = c.name;
-        teachSel.appendChild(opt);
-      });
-    }
-
-    function renderDeckSelects(active) {
-      const grid = document.getElementById("deckGrid");
-      grid.replaceChildren();
-      for (let i = 0; i < 8; i++) {
-        const sel = document.createElement("select");
-        sel.id = `deckSlot${i}`;
-        sel.setAttribute("aria-label", `Deck Card ${i + 1}`);
-        allCards.forEach(c => {
-          const opt = document.createElement("option");
-          opt.value = c.name;
-          opt.textContent = `(${c.elixir}) ${c.name}`;
-          if (c.name === active[i]) opt.selected = true;
-          sel.appendChild(opt);
-        });
-        grid.appendChild(sel);
-      }
-    }
-
-    function resetStarterDeck() {
-      renderDeckSelects(defaultDeck);
-      saveDeck();
-    }
-
-    async function saveDeck() {
-      const deck = [];
-      for (let i = 0; i < 8; i++) deck.push(document.getElementById(`deckSlot${i}`).value);
-      await fetch("/api/deck", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ deck })
-      });
-    }
-
-    async function teachSlotCard() {
-      const slot = Number(document.getElementById("teachSlot").value);
-      const card_name = document.getElementById("teachCard").value;
-      const res = await fetch("/api/capture_template", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ slot, card_name })
-      });
-      const data = await res.json();
-      document.getElementById("teachStatus").textContent = data.ok ? `Saved ${data.card_name}` : (data.error || "Failed");
-    }
-
-    async function loadStatus() {
-      const res = await fetch("/api/status");
-      const data = await res.json();
-      document.getElementById("ckptName").textContent = data.checkpoint;
-      document.getElementById("paramCount").textContent = `${(data.param_count / 1e6).toFixed(2)}M / 10M`;
-      document.getElementById("deviceName").textContent = data.device.toUpperCase();
-
-      const charts = document.getElementById("chartsBox");
-      charts.replaceChildren();
-      if (data.has_training_curves) {
-        const img = document.createElement("img");
-        img.src = `/logs/training_curves.png?t=${Date.now()}`;
-        img.alt = "PPO Win Rate, Episode Reward, and Policy Loss Training Curves";
-        charts.appendChild(img);
-      }
-      if (data.has_baseline_chart) {
-        const img = document.createElement("img");
-        img.src = `/logs/baseline_comparison.png?t=${Date.now()}`;
-        img.alt = "Win Rate Comparison Across Random, Scripted, Epoch 1, BC, and PPO";
-        charts.appendChild(img);
-      }
-
-      if (data.baselines && data.baselines.length) {
-        const box = document.getElementById("baselineTableBox");
-        box.replaceChildren();
-        const tbl = document.createElement("table");
-        const thead = document.createElement("thead");
-        const hr = document.createElement("tr");
-        ["Agent", "Win Rate", "Mean Reward", "Avg Crowns", "Latency"].forEach(h => {
-          const th = document.createElement("th");
-          th.scope = "col";
-          th.textContent = h;
-          hr.appendChild(th);
-        });
-        thead.appendChild(hr);
-        tbl.appendChild(thead);
-
-        const tbody = document.createElement("tbody");
-        data.baselines.forEach(b => {
-          const tr = document.createElement("tr");
-          const cells = [
-            b.name,
-            `${(b.win_rate * 100).toFixed(1)}%`,
-            `${b.mean_reward >= 0 ? "+" : ""}${b.mean_reward.toFixed(2)}`,
-            `${b.avg_player_crowns} - ${b.avg_enemy_crowns}`,
-            `${b.mean_latency_ms} ms`
-          ];
-          cells.forEach((txt, idx) => {
-            const td = document.createElement("td");
-            td.textContent = txt;
-            if (idx === 0) td.style.fontWeight = "700";
-            tr.appendChild(td);
-          });
-          tbody.appendChild(tr);
-        });
-        tbl.appendChild(tbody);
-        box.appendChild(tbl);
-      }
-    }
-
-    function drawTower(x, y, cw, ch, t) {
-      const px = x * cw, py = y * ch;
-      const size = t.kind === "king" ? 2.2 * cw : 1.7 * cw;
-      const half = size / 2;
-      const isAlly = t.team === 0;
-      ctx.fillStyle = "rgba(0,0,0,0.35)";
-      ctx.fillRect(px - half + 2, py - half + 4, size, size);
-      ctx.fillStyle = "#94a3b8";
-      ctx.fillRect(px - half, py - half, size, size);
-      ctx.strokeStyle = "#1e293b";
-      ctx.lineWidth = 2;
-      ctx.strokeRect(px - half, py - half, size, size);
-      ctx.fillStyle = isAlly ? "#2563eb" : "#dc2626";
-      ctx.fillRect(px - half + 4, py - half + 4, size - 8, size - 8);
-      if (t.kind === "king") {
-        ctx.fillStyle = "#facc15";
-        ctx.font = "bold 12px sans-serif";
-        ctx.textAlign = "center";
-        ctx.fillText("♛", px, py + 4);
-      }
-      const ratio = Math.max(0, Math.min(1, t.hp / Math.max(1, t.max_hp)));
-      const bw = size + 10;
-      ctx.fillStyle = "#0f172a";
-      ctx.fillRect(px - bw / 2, py - half - 10, bw, 6);
-      ctx.fillStyle = isAlly ? "#38bdf8" : "#f87171";
-      ctx.fillRect(px - bw / 2 + 1, py - half - 9, (bw - 2) * ratio, 4);
-      ctx.fillStyle = "#ffffff";
-      ctx.font = "bold 9px sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillText(t.hp, px, py - half - 13);
-    }
-
-    function roleGlyph(u) {
-      if (u.is_flying) return "✈";
-      if (u.role === "tank" || u.role === "win_con") return "🛡";
-      if (u.role === "ranged") return "◎";
-      if (u.role === "splash") return "✦";
-      if (u.role === "swarm") return "•";
-      return "⚔";
-    }
-
-    function drawArena(msg) {
-      const W = canvas.width, H = canvas.height;
-      const cw = W / 18, ch = H / 32;
-      ctx.clearRect(0, 0, W, H);
-      for (let y = 0; y < 32; y++) {
-        for (let x = 0; x < 18; x++) {
-          ctx.fillStyle = y < 15 ? ((x + y) % 2 === 0 ? "#1f6f3a" : "#1b6333") : ((x + y) % 2 === 0 ? "#248244" : "#20753c");
-          ctx.fillRect(x * cw, y * ch, cw + 0.5, ch + 0.5);
-        }
-      }
-      ctx.fillStyle = "rgba(217, 179, 130, 0.30)";
-      ctx.fillRect(3.0 * cw, 5.5 * ch, 1.5 * cw, 21 * ch);
-      ctx.fillRect(13.5 * cw, 5.5 * ch, 1.5 * cw, 21 * ch);
-      ctx.fillRect(3.5 * cw, 4.0 * ch, 11.0 * cw, 1.3 * ch);
-      ctx.fillRect(3.5 * cw, 26.7 * ch, 11.0 * cw, 1.3 * ch);
-
-      const grad = ctx.createLinearGradient(0, 15 * ch, 0, 17 * ch);
-      grad.addColorStop(0, "#0369a1"); grad.addColorStop(0.5, "#0ea5e9"); grad.addColorStop(1, "#0369a1");
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 15 * ch, W, 2 * ch);
-      [3 * cw, 13 * cw].forEach(bx => {
-        ctx.fillStyle = "#92400e"; ctx.fillRect(bx, 14.7 * ch, 2 * cw, 2.6 * ch);
-        ctx.fillStyle = "#b45309";
-        for (let p = 0; p < 5; p++) ctx.fillRect(bx + 2, 14.8 * ch + p * (0.5 * ch), 2 * cw - 4, 0.35 * ch);
-        ctx.strokeStyle = "#451a03"; ctx.lineWidth = 2; ctx.strokeRect(bx, 14.7 * ch, 2 * cw, 2.6 * ch);
-      });
-
-      if (showHeatmap && msg.heatmap) {
-        let maxP = 0.001;
-        for (let y = 0; y < 32; y++) for (let x = 0; x < 18; x++) maxP = Math.max(maxP, msg.heatmap[y][x]);
-        for (let y = 0; y < 32; y++) {
-          for (let x = 0; x < 18; x++) {
-            const p = msg.heatmap[y][x] / maxP;
-            if (p > 0.10) {
-              ctx.fillStyle = `rgba(250, 204, 21, ${(p * 0.65).toFixed(2)})`;
-              ctx.fillRect(x * cw + 1, y * ch + 1, cw - 2, ch - 2);
-            }
-          }
-        }
-      }
-
-      (msg.towers || []).forEach(t => { if (t.hp > 0) drawTower(t.x, t.y, cw, ch, t); });
-      (msg.spells || []).forEach(sp => {
-        ctx.beginPath(); ctx.arc((sp.x + 0.5) * cw, (sp.y + 0.5) * ch, sp.radius * cw, 0, Math.PI * 2);
-        ctx.fillStyle = sp.name === "Arrows" ? "rgba(56, 189, 248, 0.25)" : "rgba(249, 115, 22, 0.32)";
-        ctx.fill(); ctx.strokeStyle = sp.name === "Arrows" ? "#38bdf8" : "#fb923c"; ctx.lineWidth = 2; ctx.stroke();
-      });
-
-      (msg.units || []).forEach(u => {
-        if (u.target_pos) {
-          ctx.save(); ctx.setLineDash([3, 3]);
-          ctx.strokeStyle = u.team === 0 ? "rgba(96,165,250,0.45)" : "rgba(248,113,113,0.45)";
-          ctx.lineWidth = 1.2; ctx.beginPath();
-          ctx.moveTo((u.x + 0.5) * cw, (u.y + 0.5) * ch);
-          ctx.lineTo((u.target_pos[0] + 0.5) * cw, (u.target_pos[1] + 0.5) * ch);
-          ctx.stroke(); ctx.restore();
-        }
-      });
-
-      (msg.units || []).forEach(u => {
-        const ux = (u.x + 0.5) * cw, uy = (u.y + 0.5) * ch;
-        const isAlly = u.team === 0;
-        const r = u.role === "tank" ? 11 : (u.role === "swarm" ? 6 : 8.5);
-        if (u.deploying) {
-          ctx.beginPath(); ctx.arc(ux, uy, r + 5, 0, Math.PI * 2);
-          ctx.strokeStyle = "rgba(253, 224, 71, 0.85)"; ctx.lineWidth = 2; ctx.stroke();
-        }
-        ctx.beginPath(); ctx.arc(ux, uy, r, 0, Math.PI * 2);
-        ctx.fillStyle = isAlly ? "#2563eb" : "#dc2626";
-        ctx.globalAlpha = u.deploying ? 0.65 : 1.0; ctx.fill(); ctx.globalAlpha = 1.0;
-        ctx.strokeStyle = u.is_flying ? "#fef08a" : "#ffffff"; ctx.lineWidth = 1.6; ctx.stroke();
-        ctx.fillStyle = "#ffffff"; ctx.font = "9px sans-serif"; ctx.textAlign = "center";
-        ctx.fillText(roleGlyph(u), ux, uy + 3);
-        if (u.max_hp > 0) {
-          const hpPct = Math.max(0, Math.min(1, u.hp / u.max_hp));
-          ctx.fillStyle = "#0f172a"; ctx.fillRect(ux - 11, uy - r - 6, 22, 4);
-          ctx.fillStyle = isAlly ? "#60a5fa" : "#f87171"; ctx.fillRect(ux - 10, uy - r - 5, 20 * hpPct, 2);
-        }
-        if (u.role !== "swarm") {
-          ctx.fillStyle = "#ffffff"; ctx.font = "9px sans-serif";
-          ctx.fillText(u.name, ux, uy + r + 10);
-        }
-      });
-
-      if (msg.card_action < 4) {
-        const tx = (msg.tile_x + 0.5) * cw, ty = (msg.tile_y + 0.5) * ch;
-        ctx.strokeStyle = "#fde047"; ctx.lineWidth = 2.5;
-        ctx.strokeRect(msg.tile_x * cw, msg.tile_y * ch, cw, ch);
-        ctx.beginPath(); ctx.arc(tx, ty, 12, 0, Math.PI * 2); ctx.stroke();
-      }
-    }
-
-    function updateDockAndHUD(msg) {
-      document.getElementById("ckptName").textContent = msg.checkpoint;
-      document.getElementById("paramCount").textContent = `${(msg.param_count / 1e6).toFixed(2)}M / 10M`;
-      document.getElementById("latencyMs").textContent = `${msg.latency_ms} ms`;
-      document.getElementById("oppBadge").textContent = msg.mode === "real" ? (msg.window_found ? `LIVE (${(msg.units || []).length} units)` : "NO WIN") : (msg.opponent_policy || "sim");
-
-      if (msg.crowns) {
-        document.getElementById("allyCrowns").textContent = `BLUE ${msg.crowns[0]}`;
-        document.getElementById("enemyCrowns").textContent = `${msg.crowns[1]} RED`;
-      }
-      if (msg.winner !== undefined && msg.winner !== -2 && lastWinnerSent === -2) {
-        if (msg.winner === 0) wins += 1; else if (msg.winner === 1) losses += 1;
-        document.getElementById("liveRecord").textContent = `${wins} - ${losses}`;
-      }
-      lastWinnerSent = msg.winner ?? -2;
-
-      const rem = Math.max(0, Math.round(msg.time_remaining ?? 180));
-      const mm = String(Math.floor(rem / 60)).padStart(2, "0");
-      const ss = String(rem % 60).padStart(2, "0");
-      document.getElementById("matchTimer").textContent = `${mm}:${ss}`;
-      document.getElementById("doubleBadge").style.display = msg.is_double_elixir ? "block" : "none";
-
-      const elixirVal = Math.floor(msg.elixir);
-      document.getElementById("elixirNum").textContent = elixirVal;
-      document.getElementById("elixirBar").style.width = `${Math.min(100, msg.elixir * 10)}%`;
-      document.getElementById("elixirTrack").setAttribute("aria-valuenow", String(elixirVal));
-
-      // Safe DOM creation for Hand Dock
-      const handRow = document.getElementById("handRow");
-      handRow.replaceChildren();
-      const nextDiv = document.createElement("div");
-      nextDiv.className = "next-card";
-      const nextLbl = document.createElement("div");
-      nextLbl.textContent = "NEXT";
-      const nextName = document.createElement("strong");
-      nextName.style.color = "#f8fafc";
-      nextName.textContent = msg.next_card || "-";
-      nextDiv.append(nextLbl, nextName);
-      handRow.appendChild(nextDiv);
-
-      const meta = msg.hand_meta || [];
-      const probs = msg.card_probs || [];
-      const ready = msg.ready || [true, true, true, true];
-      for (let i = 0; i < 4; i++) {
-        const card = meta[i] || { name: `Slot ${i + 1}`, elixir: 0, role: "-" };
-        const isReady = ready[i] !== false;
-        const slotDiv = document.createElement("div");
-        slotDiv.className = `card-slot ${msg.card_action === i ? "active-play" : ""} ${!isReady ? "unaffordable" : ""}`;
-
-        const costDiv = document.createElement("div");
-        costDiv.className = "card-cost";
-        costDiv.textContent = String(card.elixir);
-
-        const nameDiv = document.createElement("div");
-        nameDiv.className = "card-name";
-        nameDiv.textContent = card.name;
-
-        const stateDiv = document.createElement("div");
-        stateDiv.className = "card-state";
-        stateDiv.style.color = isReady ? "#4ade80" : "#94a3b8";
-        stateDiv.textContent = isReady ? "READY" : "TIMEOUT";
-
-        const confDiv = document.createElement("div");
-        confDiv.className = "card-conf";
-        confDiv.textContent = `${Math.round((probs[i] || 0) * 100)}%`;
-
-        slotDiv.append(costDiv, nameDiv, stateDiv, confDiv);
-        handRow.appendChild(slotDiv);
-      }
-
-      // Safe DOM creation for Confidence Bars
-      const cardBars = document.getElementById("cardBars");
-      cardBars.replaceChildren();
-      const labels = [...(msg.hand || ["Slot 1", "Slot 2", "Slot 3", "Slot 4"]), "WAIT (Save Elixir)"];
-      labels.forEach((lbl, i) => {
-        const pct = Math.round((probs[i] || 0) * 100);
-        const col = i === 4 ? "#64748b" : (i === msg.card_action ? "#22c55e" : "#3b82f6");
-        const row = document.createElement("div");
-        row.className = "bar-row";
-        const lDiv = document.createElement("div");
-        lDiv.className = "bar-label";
-        lDiv.textContent = lbl;
-        const trk = document.createElement("div");
-        trk.className = "bar-track";
-        const fl = document.createElement("div");
-        fl.className = "bar-fill";
-        fl.style.width = `${pct}%`;
-        fl.style.background = col;
-        trk.appendChild(fl);
-        const pDiv = document.createElement("div");
-        pDiv.style.width = "38px";
-        pDiv.style.textAlign = "right";
-        pDiv.textContent = `${pct}%`;
-        row.append(lDiv, trk, pDiv);
-        cardBars.appendChild(row);
-      });
-
-      if (msg.card_action < 4) {
-        const logBox = document.getElementById("actionLog");
-        const cName = msg.hand[msg.card_action];
-        const pct = Math.round((probs[msg.card_action] || 0) * 100);
-        const line = document.createElement("div");
-        line.className = "log-play";
-        line.textContent = `[${mm}:${ss}] ${msg.mode === "real" ? (msg.auto_play ? "CLICK" : "DRY") : "PLAY"} ${cName} @ (${msg.tile_x}, ${msg.tile_y}) | ${pct}% | ${msg.latency_ms}ms`;
-        logBox.prepend(line);
-        while (logBox.children.length > 30) logBox.removeChild(logBox.lastChild);
-      }
-    }
-
-    function connectWS() {
-      if (ws) ws.close();
-      const opp = document.getElementById("oppSelect").value;
-      const spd = document.getElementById("speedSelect").value;
-      const proto = location.protocol === "https:" ? "wss" : "ws";
-      ws = new WebSocket(`${proto}://${location.host}/ws/battle?mode=${currentMode}&opponent=${opp}&speed=${spd}&dry_run=${!autoPlay}`);
-      ws.onmessage = (ev) => {
-        if (paused) return;
-        const msg = JSON.parse(ev.data);
-        drawArena(msg);
-        updateDockAndHUD(msg);
-      };
-    }
-
-    loadStatus();
-    loadDeckPicker();
-    switchMode(currentMode);
-  </script>
+  <script src="/static/app.js" defer></script>
 </body>
 </html>

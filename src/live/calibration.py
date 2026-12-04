@@ -15,10 +15,10 @@ DEFAULT_CALIB_PATH = ROOT_DIR / "data" / "calibration.json"
 # Ensure Windows returns physical pixels so screen capture and mouse clicks align 1:1
 try:
     ctypes.windll.shcore.SetProcessDpiAwareness(2)
-except Exception:
+except (AttributeError, OSError):
     try:
         ctypes.windll.user32.SetProcessDPIAware()
-    except Exception:
+    except (AttributeError, OSError):
         pass
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 from typing import Any
 
@@ -34,8 +35,11 @@ class ScreenCapture:
 
     def grab_bgr(self, crop_playfield: bool = True) -> np.ndarray:
         if self.use_adb_screencap:
+            adb_exe = shutil.which("adb")
+            if adb_exe is None:
+                raise FileNotFoundError("adb executable not found on PATH")
             proc = subprocess.run(
-                ["adb", "-s", self.calib.adb_serial, "exec-out", "screencap", "-p"],
+                [adb_exe, "-s", self.calib.adb_serial, "exec-out", "screencap", "-p"],
                 capture_output=True,
                 timeout=3,
                 check=False,

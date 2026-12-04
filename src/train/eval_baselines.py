@@ -53,7 +53,8 @@ def evaluate_policy(
             elif mode == "scripted":
                 c_act, t_act = scripted_tactical_action(env)
             else:
-                assert model is not None
+                if model is None:
+                    raise ValueError("model must be provided when mode is not 'random' or 'scripted'")
                 t0 = time.perf_counter()
                 with torch.no_grad():
                     g = torch.from_numpy(obs["grid"]).unsqueeze(0).to(device)

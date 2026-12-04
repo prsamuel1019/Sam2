@@ -99,9 +99,9 @@ class ClashPolicyNet(nn.Module):
         _ortho_init(self.tile_decoder[-1], gain=0.01)
         _ortho_init(self.value_head[-1], gain=1.0)
 
-        assert self.count_parameters() < MAX_PARAM_BUDGET, (
-            f"Parameter count {self.count_parameters()} exceeds {MAX_PARAM_BUDGET}"
-        )
+        param_count = self.count_parameters()
+        if param_count >= MAX_PARAM_BUDGET:
+            raise ValueError(f"Parameter count {param_count} exceeds {MAX_PARAM_BUDGET}")
 
     def count_parameters(self) -> int:
         return sum(p.numel() for p in self.parameters() if p.requires_grad)

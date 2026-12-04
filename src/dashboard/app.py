@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import time
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 import torch
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
@@ -29,22 +31,41 @@ LOGS_DIR = ROOT_DIR / "logs"
 CKPT_DIR = ROOT_DIR / "checkpoints"
 TEMPLATE_DIR = ROOT_DIR / "data" / "card_templates"
 
+logger = logging.getLogger(__name__)
+
 app = FastAPI(title="Clash Royale From-Scratch AI Dashboard")
+STATIC_DIR.mkdir(parents=True, exist_ok=True)
 LOGS_DIR.mkdir(parents=True, exist_ok=True)
+app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 app.mount("/logs", StaticFiles(directory=str(LOGS_DIR)), name="logs")
 
 ACTIVE_DECK: list[str] = list(PLAYER_DEFAULT_DECK)
+_ALLOWED_WS_MODES = frozenset({"sim", "real", "bluestacks"})
+_ALLOWED_OPPONENTS = frozenset({"curriculum", "self_play", "aggressive", "defensive", "rush", "counter", "random"})
+
+
+def _is_allowed_ws_origin(origin: str | None) -> bool:
+    """Allow same-machine loopback origins (or empty Origin for local clients) on WebSocket."""
+    if not origin:
+        return True
+    parsed = urlparse(origin)
+    return parsed.scheme in ("http", "https") and parsed.hostname in ("127.0.0.1", "localhost", "::1")
 
 
 @app.middleware("http")
 async def add_security_headers(request: Request, call_next):
-    """Attach standard HTTP security headers to all responses."""
+    """Attach hardened HTTP security headers to all responses."""
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
-    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+    response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
+    response.headers["Permissions-Policy"] = "camera=(), geolocation=(), microphone=()"
     response.headers["Content-Security-Policy"] = (
-        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;"
+        "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+        "connect-src 'self' ws: wss:; object-src 'none'; base-uri 'none'; "
+        "frame-ancestors 'none'; form-action 'self'"
     )
     return response
 
@@ -175,7 +196,8 @@ def capture_template(req: CaptureTemplateRequest):
         out_path = extractor.save_slot_template(frame, req.slot, req.card_name)
         return JSONResponse({"ok": True, "card_name": req.card_name, "saved": out_path.name})
     except ValueError as exc:
-        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+        logger.warning("Template capture validation error: %s", exc)
+        return JSONResponse({"ok": False, "error": "Unable to capture template from game window."}, status_code=400)
     finally:
         cap.close()
 
@@ -345,7 +367,12 @@ async def battle_stream(
     dry_run: bool = True,
 ):
     """Stream real-time tactical arena state, heatmaps, and card confidence over WebSocket."""
+    if not _is_allowed_ws_origin(ws.headers.get("origin")):
+        await ws.close(code=1008)
+        return
     await ws.accept()
+    safe_mode = mode if mode in _ALLOWED_WS_MODES else "sim"
+    safe_opponent = opponent if opponent in _ALLOWED_OPPONENTS else "curriculum"
     model, ckpt_name = _load_best_model()
     device = next(model.parameters()).device
     delay = max(0.05, min(0.6, 0.22 / max(speed, 0.25)))
@@ -358,15 +385,15 @@ async def battle_stream(
                 cmd = json.loads(raw)
                 if isinstance(cmd, dict) and cmd.get("action") == "set_autoplay":
                     state["auto_play"] = bool(cmd.get("enabled", False))
-        except Exception:
+        except (WebSocketDisconnect, json.JSONDecodeError, ValueError, RuntimeError):
             return
 
     listener_task = asyncio.create_task(_listen_commands())
     try:
-        if mode in ("real", "bluestacks"):
+        if safe_mode in ("real", "bluestacks"):
             await _run_real_stream(ws, model, ckpt_name, device, state)
         else:
-            await _run_sim_stream(ws, model, ckpt_name, device, opponent, delay)
+            await _run_sim_stream(ws, model, ckpt_name, device, safe_opponent, delay)
     except WebSocketDisconnect:
         return
     finally:

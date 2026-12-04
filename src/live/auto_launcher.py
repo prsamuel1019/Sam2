@@ -10,6 +10,8 @@ import time
 import webbrowser
 from pathlib import Path
 
+import psutil
+
 from src.live.calibration import find_clash_window
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
@@ -21,17 +23,24 @@ def is_port_open(host: str = "127.0.0.1", port: int = 8000) -> bool:
         return s.connect_ex((host, port)) == 0
 
 
+def _terminate_port_listeners(port: int) -> None:
+    """Safely terminate local TCP processes listening on the target port without shell calls."""
+    seen_pids: set[int] = set()
+    for conn in psutil.net_connections(kind="tcp"):
+        if conn.laddr and conn.laddr.port == port and conn.pid and conn.pid not in seen_pids:
+            seen_pids.add(conn.pid)
+            try:
+                psutil.Process(conn.pid).terminate()
+            except (psutil.Error, OSError):
+                continue
+
+
 def ensure_dashboard_running(port: int = 8000, force_restart: bool = False) -> subprocess.Popen | None:
     if is_port_open("127.0.0.1", port):
         if not force_restart:
             return None
-        if sys.platform == "win32":
-            subprocess.run(
-                ["powershell", "-NoProfile", "-Command", f"Get-NetTCPConnection -LocalPort {port} -ErrorAction SilentlyContinue | ForEach-Object {{ Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }}"],
-                capture_output=True,
-                check=False,
-            )
-            time.sleep(0.5)
+        _terminate_port_listeners(port)
+        time.sleep(0.5)
     proc = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "src.dashboard.app:app", "--host", "127.0.0.1", "--port", str(port)],
         cwd=str(ROOT_DIR),

@@ -1,7 +1,9 @@
 """Tests for Phase 3 & 4: Vision extractor, ADB dry-run controller, and FastAPI dashboard."""
 
 import numpy as np
+import pytest
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 from src.dashboard.app import app
 from src.env.state_encoder import ARENA_H, ARENA_W, GRID_CHANNELS, NUM_TILES, SCALAR_DIM
@@ -66,9 +68,33 @@ def test_dashboard_endpoints():
     # Security headers & accessibility landmarks
     assert res_index.headers.get("x-content-type-options") == "nosniff"
     assert res_index.headers.get("x-frame-options") == "DENY"
+    assert res_index.headers.get("cross-origin-opener-policy") == "same-origin"
+    assert res_index.headers.get("cross-origin-resource-policy") == "same-origin"
+    assert res_index.headers.get("permissions-policy") == "camera=(), geolocation=(), microphone=()"
+    assert res_index.headers.get("referrer-policy") == "strict-origin-when-cross-origin"
+    csp = res_index.headers.get("content-security-policy", "")
+    assert "unsafe-inline" not in csp
+    assert "object-src 'none'" in csp
+
+    res_css = client.get("/static/styles.css")
+    res_js = client.get("/static/app.js")
+    assert res_css.status_code == 200
+    assert res_js.status_code == 200
+
     assert 'role="tablist"' in res_index.text
     assert 'role="progressbar"' in res_index.text
     assert 'skip-link' in res_index.text
+
+
+def test_security_controls_and_ws_origin():
+    bad_calib = EmulatorCalibration(adb_serial="127.0.0.1:5555;rm -rf /")
+    with pytest.raises(ValueError, match="Invalid ADB serial format"):
+        ADBController(bad_calib, dry_run=True)
+
+    client = TestClient(app)
+    with pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect("/ws/battle?mode=sim", headers={"origin": "https://evil.example"}):
+            pass
 
 
 def test_grayscale_card_timeout_and_cooldown():
