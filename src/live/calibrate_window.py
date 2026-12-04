@@ -4,25 +4,29 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import sys
 from ctypes import wintypes
 from pathlib import Path
+from typing import Any
 
 import cv2
 
 from src.live.calibration import DEFAULT_CALIB_PATH, EmulatorCalibration, norm_box_to_pixels
 from src.live.screen_capture import ScreenCapture
 
-user32 = ctypes.windll.user32
-
 
 def find_game_window(
     keywords: tuple[str, ...] = ("Clash Royale", "Google Play Games", "BlueStacks", "LDPlayer"),
 ) -> tuple[str, tuple[int, int, int, int]] | None:
     """Locate the first visible matching game/emulator window and its screen rect."""
+    if sys.platform != "win32":
+        return None
+    user32 = ctypes.windll.user32
     matches: list[tuple[str, tuple[int, int, int, int]]] = []
 
     @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-    def _enum_cb(hwnd, _lparam):
+    def _enum_cb(hwnd: Any, _lparam: Any) -> bool:
+        """Collect title and bounds of matching visible game windows."""
         if not user32.IsWindowVisible(hwnd):
             return True
         length = user32.GetWindowTextLengthW(hwnd)

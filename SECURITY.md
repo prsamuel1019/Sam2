@@ -6,7 +6,7 @@ This project runs **locally on the user's workstation or local container** (`127
 ## Implemented Controls
 
 1. **Web & Transport Security (`src/dashboard/app.py`, `src/dashboard/static/*`)**
-   - **No `'unsafe-inline'` CSP:** All JavaScript and CSS live in external static files (`/static/app.js`, `/static/styles.css`); `Content-Security-Policy` enforces `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`.
+   - **No `'unsafe-inline'` CSP:** All JavaScript and CSS live in external static files (`/static/app.js`, `/static/styles.css`); `Content-Security-Policy` enforces `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`.
    - **Cross-Origin Isolation & Hardening Headers:** Sends `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Resource-Policy: same-origin`, `Permissions-Policy: camera=(), geolocation=(), microphone=()`, and `Referrer-Policy: strict-origin-when-cross-origin`.
    - **No Permissive CORS:** Cross-origin API access is disabled (no `CORSMiddleware`).
    - **WebSocket Origin Validation (CSWSH Defense):** `/ws/battle` validates the `Origin` header via `_is_allowed_ws_origin` (loopback `localhost`, `127.0.0.1`, `::1` only) and closes disallowed external origins with code `1008` before handshake acceptance.

@@ -27,6 +27,7 @@ class ScreenCapture:
         use_adb_screencap: bool = False,
         auto_detect_window: bool = True,
     ) -> None:
+        """Initialize screen or ADB frame capture with serial validation."""
         if not SAFE_SERIAL_RE.match(calib.adb_serial):
             raise ValueError(f"Invalid ADB serial format: {calib.adb_serial}")
         self.calib = calib

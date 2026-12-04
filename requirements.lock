@@ -1,11 +1,12 @@
-# Reproducible pinned runtime versions verified with pip-audit (0 CVEs)
+# Snapshot of local Windows .venv runtime versions (+ PyPI mss==10.2.0).
+# Not used directly by CI; use requirements.txt for pip-audit (torch==2.11.0 has PYSEC-2025-194).
 torch==2.11.0
 torchvision==0.26.0
 gymnasium==1.2.3
 numpy==2.4.6
 pandas==2.3.3
 opencv-python==5.0.0.93
-mss>=9.0.1,<11.0
+mss==10.2.0
 fastapi==0.141.1
 uvicorn==0.50.0
 websockets==16.0

@@ -62,7 +62,9 @@ async def add_security_headers(
     """Attach hardened HTTP security headers and enforce POST payload size bounds."""
     if request.method == "POST":
         raw_len = request.headers.get("content-length")
-        if raw_len is not None and raw_len.isdigit() and int(raw_len) > 8192:
+        if raw_len is None or not raw_len.isdigit():
+            return JSONResponse({"ok": False, "error": "Content-Length header required."}, status_code=411)
+        if int(raw_len) > 8192 or len(await request.body()) > 8192:
             return JSONResponse({"ok": False, "error": "Payload too large."}, status_code=413)
     response = await call_next(request)
     if request.url.path.startswith("/static/"):
@@ -75,7 +77,7 @@ async def add_security_headers(
     response.headers["Permissions-Policy"] = "camera=(), geolocation=(), microphone=()"
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
-        "connect-src 'self' ws: wss:; object-src 'none'; base-uri 'none'; "
+        "connect-src 'self'; object-src 'none'; base-uri 'none'; "
         "frame-ancestors 'none'; form-action 'self'"
     )
     return response

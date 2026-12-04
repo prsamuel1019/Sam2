@@ -1,6 +1,7 @@
 """Tests for Phase 3 & 4: Vision extractor, ADB dry-run controller, and FastAPI dashboard."""
 
 import re
+import sys
 import types
 from pathlib import Path
 
@@ -323,22 +324,209 @@ def test_adb_controller_branches(monkeypatch: pytest.MonkeyPatch) -> None:
     assert ctrl.play_card(1, 8, 22) is False
     assert len(calls) == 3
 
-    # Win32 branch & _playfield_origin coverage
+    # Platform-independent non-Win32 guard: win32 input returns False on non-Windows
+    orig_platform = sys.platform
+    monkeypatch.setattr(adb_mod.sys, "platform", "linux")
     win_ctrl = ADBController(calib, dry_run=False, min_action_interval=0.0, input_mode="win32")
-    assert win_ctrl._playfield_origin(None) == (60, 40, 540, 960, None)
-    px0, py0, pw, ph, hwnd = win_ctrl._playfield_origin(
-        {"left": 100, "top": 50, "width": 1920, "height": 1080, "hwnd": 123}
+    assert win_ctrl.play_card(0, 8, 22) is False
+    assert adb_mod._ensure_foreground(123) is True
+    adb_mod._win32_click(10, 10)  # no-op outside win32
+
+    if orig_platform == "win32":
+        monkeypatch.setattr(adb_mod.sys, "platform", "win32")
+        assert win_ctrl._playfield_origin(None) == (60, 40, 540, 960, None)
+        px0, py0, pw, ph, hwnd = win_ctrl._playfield_origin(
+            {"left": 100, "top": 50, "width": 1920, "height": 1080, "hwnd": 123}
+        )
+        assert hwnd == 123 and ph == 1080 and px0 > 100
+        clicks: list[tuple[int, int]] = []
+        monkeypatch.setattr(adb_mod.ctypes.windll.user32, "GetAsyncKeyState", lambda _vk: 0)
+        monkeypatch.setattr(adb_mod, "find_clash_window", lambda: None)
+        monkeypatch.setattr(adb_mod, "_ensure_foreground", lambda _h: True)
+        monkeypatch.setattr(adb_mod, "_win32_click", lambda x, y: clicks.append((x, y)))
+        assert win_ctrl.play_card(0, 8, 22) is True
+        assert len(clicks) == 2
+
+    # ADB non-zero return code branch
+    monkeypatch.setattr(
+        adb_mod.subprocess,
+        "run",
+        lambda cmd, **kwargs: types.SimpleNamespace(returncode=1),
     )
-    assert hwnd == 123 and ph == 1080 and px0 > 100
-    clicks: list[tuple[int, int]] = []
-    monkeypatch.setattr(adb_mod.ctypes.windll.user32, "GetAsyncKeyState", lambda _vk: 0)
-    monkeypatch.setattr(adb_mod, "find_clash_window", lambda: None)
-    monkeypatch.setattr(adb_mod, "_ensure_foreground", lambda _h: True)
-    monkeypatch.setattr(adb_mod, "_win32_click", lambda x, y: clicks.append((x, y)))
-    assert win_ctrl.play_card(0, 8, 22) is True
-    assert len(clicks) == 2
+    assert ctrl.connect() is False
 
     # Missing adb binary check using original resolver
     monkeypatch.setattr(adb_mod.shutil, "which", lambda _name: None)
     with pytest.raises(FileNotFoundError):
         orig_resolver()
+
+
+def test_non_windows_status_and_platform_guards(monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.live import calibrate_window, calibration
+
+    monkeypatch.setattr(calibration.sys, "platform", "linux")
+    monkeypatch.setattr(calibrate_window.sys, "platform", "linux")
+    assert calibration.find_clash_window() is None
+    assert calibrate_window.find_game_window() is None
+
+    client = TestClient(app)
+    res = client.get("/api/status")
+    assert res.status_code == 200
+    assert res.json()["detected_window"] is None
+
+
+def test_post_content_length_and_size_guards() -> None:
+    client = TestClient(app)
+    # Streaming chunked generator omits Content-Length -> 411
+    res_no_len = client.post("/api/deck", content=iter([b'{"deck": []}']), headers={"Content-Type": "application/json"})
+    assert res_no_len.status_code == 411
+
+    # Oversized POST body -> 413
+    big_body = b'{"deck": ["' + b"A" * 9000 + b'"]}'
+    res_big = client.post("/api/deck", content=big_body, headers={"Content-Type": "application/json"})
+    assert res_big.status_code == 413
+
+
+def test_screen_capture_and_calibrate_window_branches(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    import cv2
+
+    from src.live import calibrate_window, screen_capture
+
+    with pytest.raises(ValueError, match="Invalid ADB serial"):
+        screen_capture.ScreenCapture(EmulatorCalibration(adb_serial="bad;serial"))
+
+    calib = EmulatorCalibration()
+    # ADB screencap success & fallback & missing adb
+    adb_cap = screen_capture.ScreenCapture(calib, use_adb_screencap=True, auto_detect_window=False)
+    sample = np.full((64, 36, 3), 90, dtype=np.uint8)
+    ok, png_buf = cv2.imencode(".png", sample)
+    assert ok
+    monkeypatch.setattr(screen_capture.shutil, "which", lambda _name: "/usr/bin/adb")
+    monkeypatch.setattr(
+        screen_capture.subprocess,
+        "run",
+        lambda cmd, **kwargs: types.SimpleNamespace(returncode=0, stdout=png_buf.tobytes()),
+    )
+    decoded = adb_cap.grab_bgr()
+    assert decoded.shape == (64, 36, 3)
+
+    monkeypatch.setattr(
+        screen_capture.subprocess,
+        "run",
+        lambda cmd, **kwargs: types.SimpleNamespace(returncode=1, stdout=b""),
+    )
+    fallback = adb_cap.grab_bgr()
+    assert fallback.shape == (calib.adb_height, calib.adb_width, 3)
+
+    monkeypatch.setattr(screen_capture.shutil, "which", lambda _name: None)
+    with pytest.raises(FileNotFoundError):
+        adb_cap.grab_bgr()
+
+    # Window capture with auto_detect_window + mss stub + ImageGrab fallback
+    class DummyMSS:
+        def __init__(self) -> None:
+            self.closed = False
+
+        def grab(self, mon: dict[str, int]) -> np.ndarray:
+            return np.zeros((mon["height"], mon["width"], 4), dtype=np.uint8)
+
+        def close(self) -> None:
+            self.closed = True
+
+    monkeypatch.setattr(screen_capture, "mss", types.SimpleNamespace(mss=DummyMSS))
+    monkeypatch.setattr(
+        screen_capture,
+        "find_clash_window",
+        lambda: {"left": 0, "top": 0, "width": 1920, "height": 1080, "title": "Clash Royale"},
+    )
+    win_cap = screen_capture.ScreenCapture(calib, use_adb_screencap=False, auto_detect_window=True)
+    cropped = win_cap.grab_bgr(crop_playfield=True)
+    assert cropped.shape[0] == 1080 and 605 <= cropped.shape[1] <= 610
+    win_cap.close()
+
+    # ImageGrab fallback when mss is None
+    monkeypatch.setattr(screen_capture, "mss", None)
+    monkeypatch.setattr(
+        screen_capture.ImageGrab,
+        "grab",
+        lambda bbox: np.zeros((bbox[3] - bbox[1], bbox[2] - bbox[0], 3), dtype=np.uint8),
+    )
+    ig_cap = screen_capture.ScreenCapture(EmulatorCalibration(), use_adb_screencap=False, auto_detect_window=False)
+    assert ig_cap.grab_bgr(crop_playfield=False).shape == (960, 540, 3)
+
+    # calibrate_window.main smoke test (both found & missing window) + calibration save/load
+    calib_file = tmp_path / "calib.json"
+    EmulatorCalibration(adb_serial="127.0.0.1:5555").save(calib_file)
+    loaded_calib = EmulatorCalibration.load(calib_file)
+    assert loaded_calib.adb_serial == "127.0.0.1:5555"
+    missing_calib = EmulatorCalibration.load(tmp_path / "missing_calib.json")
+    assert missing_calib.window_rect == (60, 40, 540, 960)
+
+    preview_path = tmp_path / "preview.png"
+    monkeypatch.setattr(calibrate_window, "DEFAULT_CALIB_PATH", tmp_path / "calib.json")
+    monkeypatch.setattr(
+        calibrate_window, "find_game_window", lambda: ("Clash Royale", (10, 20, 540, 960))
+    )
+    monkeypatch.setattr(calibrate_window, "ScreenCapture", lambda _c: ig_cap)
+    monkeypatch.setattr(sys, "argv", ["calibrate_window", "--save-preview", str(preview_path)])
+    calibrate_window.main()
+    assert preview_path.exists()
+
+    monkeypatch.setattr(calibrate_window, "find_game_window", lambda: None)
+    calibrate_window.main()
+
+
+def test_auto_launcher(monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.live import auto_launcher
+
+    orig_is_port_open = auto_launcher.is_port_open
+    monkeypatch.setattr(auto_launcher, "is_port_open", lambda _h="127.0.0.1", _p=8000: True)
+
+    class FakeProc:
+        def __init__(self, pid: int) -> None:
+            self.pid = pid
+            self.terminated = False
+
+        def terminate(self) -> None:
+            self.terminated = True
+
+    fake_proc = FakeProc(4321)
+    conn = types.SimpleNamespace(laddr=types.SimpleNamespace(port=8000), pid=4321)
+    monkeypatch.setattr(auto_launcher.psutil, "net_connections", lambda kind="tcp": [conn])
+    monkeypatch.setattr(auto_launcher.psutil, "Process", lambda _pid: fake_proc)
+
+    popen_calls: list[list[str]] = []
+
+    class DummyPopen:
+        def __init__(self, cmd: list[str], **_kwargs) -> None:
+            popen_calls.append(cmd)
+
+        def wait(self) -> int:
+            return 0
+
+    monkeypatch.setattr(auto_launcher.subprocess, "Popen", DummyPopen)
+
+    with pytest.raises(ValueError, match="Port must be"):
+        auto_launcher.ensure_dashboard_running(port=0)
+
+    assert auto_launcher.ensure_dashboard_running(port=8000, force_restart=False) is None
+    proc = auto_launcher.ensure_dashboard_running(port=8000, force_restart=True)
+    assert proc is not None and fake_proc.terminated is True
+
+    with pytest.raises(ValueError, match="non-local"):
+        auto_launcher.open_chrome_dashboard("https://evil.example")
+
+    opened_urls: list[str] = []
+    monkeypatch.setattr(auto_launcher.Path, "exists", lambda _self: False)
+    monkeypatch.setattr(auto_launcher.webbrowser, "open", lambda u: opened_urls.append(u))
+    auto_launcher.open_chrome_dashboard("http://127.0.0.1:8000/?mode=real")
+    assert opened_urls == ["http://127.0.0.1:8000/?mode=real"]
+
+    monkeypatch.setattr(auto_launcher.Path, "exists", lambda _self: True)
+    auto_launcher.open_chrome_dashboard("http://127.0.0.1:8000/?mode=real")
+
+    assert orig_is_port_open("127.0.0.1", 65432) in (True, False)
+
+    monkeypatch.setattr(sys, "argv", ["auto_launcher", "--port", "8000"])
+    auto_launcher.main()
+    assert len(popen_calls) >= 2

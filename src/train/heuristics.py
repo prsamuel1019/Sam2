@@ -28,6 +28,7 @@ def scripted_tactical_action(env: ClashRoyaleSimEnv) -> tuple[int, int]:
     valid_mask = build_valid_troop_mask(enemy_left_alive, enemy_right_alive)
 
     def _clamp_troop_tile(tx: float, ty: float) -> int:
+        """Clamp target coordinates to the nearest legal troop drop tile index."""
         ix = int(np.clip(round(tx), 0, ARENA_W - 1))
         iy = int(np.clip(round(ty), 17, 31))
         if valid_mask[iy, ix]:
@@ -58,6 +59,7 @@ def scripted_tactical_action(env: ClashRoyaleSimEnv) -> tuple[int, int]:
         if non_spells:
             # Prefer splash/mini-tank if threat is close, else ranged
             def _def_score(idx: int) -> float:
+                """Score a hand card for defending against the highest-HP incoming threat."""
                 c = get_card(hand[idx])
                 if main_threat.is_flying and c["targets"] == "ground":
                     return -10.0

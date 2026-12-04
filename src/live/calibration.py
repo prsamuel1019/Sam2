@@ -5,6 +5,7 @@ from __future__ import annotations
 import ctypes
 import json
 import re
+import sys
 from ctypes import wintypes
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -15,13 +16,14 @@ DEFAULT_CALIB_PATH = ROOT_DIR / "data" / "calibration.json"
 SAFE_SERIAL_RE = re.compile(r"^[A-Za-z0-9.:_-]{1,64}$")
 
 # Ensure Windows returns physical pixels so screen capture and mouse clicks align 1:1
-try:
-    ctypes.windll.shcore.SetProcessDpiAwareness(2)
-except (AttributeError, OSError):
+if sys.platform == "win32":
     try:
-        ctypes.windll.user32.SetProcessDPIAware()
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)
     except (AttributeError, OSError):
-        pass
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()
+        except (AttributeError, OSError):
+            pass
 
 
 @dataclass
@@ -80,11 +82,14 @@ def compute_playfield_rect(win_w: int, win_h: int) -> tuple[int, int, int, int]:
 
 def find_clash_window() -> dict[str, Any] | None:
     """Auto-locate the visible Clash Royale / Google Play Games / BlueStacks / LDPlayer client rect."""
+    if sys.platform != "win32":
+        return None
     user32 = ctypes.windll.user32
     candidates: list[tuple[int, dict[str, Any]]] = []
     EnumWindowsProc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 
-    def _callback(hwnd, _lparam):
+    def _callback(hwnd: Any, _lparam: Any) -> bool:
+        """Inspect each top-level visible window and record matching game rects."""
         if not user32.IsWindowVisible(hwnd):
             return True
         length = user32.GetWindowTextLengthW(hwnd)

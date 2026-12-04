@@ -37,6 +37,7 @@ class VisionStateExtractor:
         template_dir: Path | None = None,
         deck: list[str] | None = None,
     ) -> None:
+        """Initialize OpenCV card template matchers, deck state, and slot cooldowns."""
         self.calib = calib
         self.template_dir = template_dir
         self.deck = list(deck or PLAYER_DEFAULT_DECK)

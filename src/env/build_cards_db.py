@@ -107,6 +107,7 @@ SUPPLEMENTAL_CARDS: list[dict[str, Any]] = [
 
 
 def _safe_float(val: str | None) -> float:
+    """Parse an optional CSV numeric cell into float, returning 0.0 when invalid."""
     if not val or not val.strip():
         return 0.0
     try:

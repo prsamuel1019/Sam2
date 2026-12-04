@@ -28,6 +28,7 @@ def make_env(opponent_mode: str, seed: int) -> Callable[[], ClashRoyaleSimEnv]:
     """Create a deferred factory returning a seeded ClashRoyaleSimEnv instance."""
 
     def _thunk() -> ClashRoyaleSimEnv:
+        """Instantiate a seeded simulator environment for SyncVectorEnv."""
         return ClashRoyaleSimEnv(opponent_mode=opponent_mode, seed=seed)
 
     return _thunk

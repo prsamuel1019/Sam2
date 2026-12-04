@@ -5,6 +5,7 @@ from __future__ import annotations
 import ctypes
 import shutil
 import subprocess
+import sys
 import time
 from typing import Any
 
@@ -32,7 +33,7 @@ def _resolve_adb_path() -> str:
 
 def _ensure_foreground(hwnd: int | None) -> bool:
     """Bring target game window to foreground without stealing focus if minimized."""
-    if not hwnd:
+    if not hwnd or sys.platform != "win32":
         return True
     user32 = ctypes.windll.user32
     kernel32 = ctypes.windll.kernel32
@@ -58,6 +59,8 @@ def _ensure_foreground(hwnd: int | None) -> bool:
 
 def _win32_click(screen_x: int, screen_y: int) -> None:
     """Send a bounded physical mouse click at screen coordinates."""
+    if sys.platform != "win32":
+        return
     user32 = ctypes.windll.user32
     user32.SetCursorPos(int(screen_x), int(screen_y))
     time.sleep(0.02)
@@ -76,6 +79,7 @@ class ADBController:
         min_action_interval: float = 1.4,
         input_mode: str = "win32",
     ) -> None:
+        """Validate ADB serial and configure dry-run/cooldown controller state."""
         if not _SAFE_SERIAL_RE.match(calib.adb_serial):
             raise ValueError(f"Invalid ADB serial format: {calib.adb_serial}")
         self.calib = calib
@@ -98,6 +102,7 @@ class ADBController:
         return res.returncode == 0
 
     def _playfield_origin(self, win_info: dict[str, Any] | None) -> tuple[int, int, int, int, int | None]:
+        """Compute playfield origin rect (px0, py0, pw, ph, hwnd) from window info."""
         if win_info is not None:
             left, top, w, h = win_info["left"], win_info["top"], win_info["width"], win_info["height"]
             hwnd = win_info.get("hwnd")
@@ -123,6 +128,8 @@ class ADBController:
             return True
 
         if self.input_mode == "win32":
+            if sys.platform != "win32":
+                return False
             if ctypes.windll.user32.GetAsyncKeyState(0x01) & 0x8000:
                 return False
             win_info = find_clash_window()

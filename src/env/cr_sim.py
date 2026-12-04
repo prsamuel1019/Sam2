@@ -105,6 +105,7 @@ class ClashRoyaleSimEnv(gym.Env):
         opponent_model: Any | None = None,
         seed: int | None = None,
     ) -> None:
+        """Initialize simulation spaces, player deck template, and match counters."""
         super().__init__()
         self.player_deck_template = list(player_deck or PLAYER_DEFAULT_DECK)
         self.opponent_mode = opponent_mode
@@ -138,6 +139,7 @@ class ClashRoyaleSimEnv(gym.Env):
         self.active_opp_policy = "balanced"
 
     def _init_deck(self, deck: list[str]) -> tuple[list[str], list[str]]:
+        """Shuffle an 8-card deck and deal 4 starting hand cards plus 4-card queue."""
         shuffled = list(deck)
         self.rng.shuffle(shuffled)
         return shuffled[:4], shuffled[4:]
@@ -211,6 +213,7 @@ class ClashRoyaleSimEnv(gym.Env):
         return self._get_obs(), {}
 
     def _tower_totals(self) -> tuple[float, float, int, int]:
+        """Compute total remaining tower HP and crown counts for both teams."""
         p_hp = sum(t.hp for t in self.towers if t.team == 0)
         e_hp = sum(t.hp for t in self.towers if t.team == 1)
         p_crowns = sum(1 for t in self.towers if t.team == 1 and t.hp <= 0)
@@ -434,6 +437,7 @@ class ClashRoyaleSimEnv(gym.Env):
             self.enemy_cooldown = 1.8
 
     def _can_target(self, attacker_targets: str, target_is_flying: bool, target_is_building: bool) -> bool:
+        """Return whether an attacker targeting rule permits hitting the target type."""
         if attacker_targets == "buildings":
             return target_is_building
         if attacker_targets == "ground":
@@ -441,6 +445,7 @@ class ClashRoyaleSimEnv(gym.Env):
         return True
 
     def _dist(self, x1: float, y1: float, x2: float, y2: float) -> float:
+        """Compute Euclidean arena distance between two (x, y) coordinates."""
         return math.hypot(x2 - x1, y2 - y1)
 
     def _move_toward(self, e: SimEntity, tx: float, ty: float, dt: float) -> None:
@@ -462,9 +467,11 @@ class ClashRoyaleSimEnv(gym.Env):
             e.y = float(np.clip(e.y + (dy / d) * step, 0.5, ARENA_H - 1.5))
 
     def _apply_damage_to_entity(self, target: SimEntity, dmg: float) -> None:
+        """Subtract hit damage from a troop or building entity."""
         target.hp -= dmg
 
     def _apply_damage_to_tower(self, tower: SimTower, dmg: float) -> None:
+        """Apply damage to a tower and activate King Tower on damage or tower loss."""
         tower.hp = max(0.0, tower.hp - dmg)
         if tower.kind == "king" and tower.hp > 0:
             tower.active = True

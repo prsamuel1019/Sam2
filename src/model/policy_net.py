@@ -12,6 +12,7 @@ MAX_PARAM_BUDGET = 10_000_000
 
 
 def _ortho_init(module: nn.Module, gain: float = 1.0) -> None:
+    """Apply blank orthogonal weight initialization to Conv2d and Linear layers."""
     if isinstance(module, (nn.Conv2d, nn.Linear)):
         nn.init.orthogonal_(module.weight, gain=gain)
         if module.bias is not None:
@@ -32,6 +33,7 @@ class ClashPolicyNet(nn.Module):
         arena_h: int = ARENA_H,
         arena_w: int = ARENA_W,
     ) -> None:
+        """Build spatial Conv2D + scalar MLP actor-critic heads and enforce <10M budget."""
         super().__init__()
         self.arena_h = arena_h
         self.arena_w = arena_w
