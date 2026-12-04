@@ -60,7 +60,7 @@ def evaluate_policy(
                     s = torch.from_numpy(obs["scalars"]).unsqueeze(0).to(device)
                     cm = torch.from_numpy(obs["card_mask"]).unsqueeze(0).bool().to(device)
                     tm = torch.from_numpy(obs["tile_mask"]).unsqueeze(0).bool().to(device)
-                    out = model.forward_action_and_value(g, s, cm, tm, deterministic=True)
+                    out = model.forward_action_and_value(g, s, cm, tm, deterministic=False)
                 latencies_ms.append((time.perf_counter() - t0) * 1000.0)
                 c_act = int(out["card_action"][0])
                 t_act = int(out["tile_action"][0])

@@ -37,3 +37,21 @@ def test_sim_env_reset_and_step():
         if terminated or truncated:
             break
     assert "player_crowns" in info and "enemy_crowns" in info
+
+
+def test_center_pull_aggro_mechanic():
+    env = ClashRoyaleSimEnv(opponent_mode="noop", seed=42)
+    env.reset()
+    # Spawn enemy Mini P.E.K.K.A at left lane (3.5, 20.0) and friendly Knight in center (7.5, 20.5)
+    env.enemy_elixir = 10.0
+    env.player_elixir = 10.0
+    assert env._spawn_card(1, "Mini P.E.K.K.A", 3.5, 20.0)
+    assert env._spawn_card(0, "Knight", 7.5, 20.5)
+    # Advance past 1.0s deploy delay
+    for _ in range(10):
+        env._tick_physics(0.2)
+    enemy = next(e for e in env.entities if e.team == 1)
+    ally = next(e for e in env.entities if e.team == 0)
+    # Enemy Mini P.E.K.K.A must aggro and walk right toward the center Knight (x > 4.0)
+    assert enemy.locked_uid == ally.uid
+    assert enemy.x > 4.0

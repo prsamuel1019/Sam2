@@ -1,22 +1,25 @@
-"""FastAPI + WebSocket Live Battle, Placement Heatmap, and Training Metrics Dashboard."""
+"""FastAPI + WebSocket Live Real Game, Simulator Arena, 110-Card Deck & Heatmap Dashboard."""
 
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import time
 from pathlib import Path
 
+import cv2
 import torch
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
 
-from src.env.cards import get_card
+from src.env.cards import CARD_DB, PLAYER_DEFAULT_DECK, get_card
 from src.env.cr_sim import ClashRoyaleSimEnv
 from src.env.state_encoder import ARENA_W
 from src.live.adb_controller import ADBController
-from src.live.calibration import EmulatorCalibration
+from src.live.calibration import EmulatorCalibration, find_clash_window
 from src.live.screen_capture import ScreenCapture
 from src.live.vision_extractor import VisionStateExtractor
 from src.model.policy_net import ClashPolicyNet
@@ -29,6 +32,12 @@ CKPT_DIR = ROOT_DIR / "checkpoints"
 app = FastAPI(title="Clash Royale From-Scratch AI Dashboard")
 LOGS_DIR.mkdir(parents=True, exist_ok=True)
 app.mount("/logs", StaticFiles(directory=str(LOGS_DIR)), name="logs")
+
+ACTIVE_DECK: list[str] = list(PLAYER_DEFAULT_DECK)
+
+
+class DeckUpdateRequest(BaseModel):
+    deck: list[str]
 
 
 def _load_best_model() -> tuple[ClashPolicyNet, str]:
@@ -43,29 +52,6 @@ def _load_best_model() -> tuple[ClashPolicyNet, str]:
             return model, fname
     model.eval()
     return model, "untrained_blank"
-
-
-@app.get("/")
-def index():
-    return FileResponse(STATIC_DIR / "index.html")
-
-
-@app.get("/api/status")
-def status():
-    model, ckpt_name = _load_best_model()
-    eval_path = LOGS_DIR / "baseline_eval.json"
-    baselines = json.loads(eval_path.read_text(encoding="utf-8")) if eval_path.exists() else []
-    return JSONResponse(
-        {
-            "checkpoint": ckpt_name,
-            "param_count": model.count_parameters(),
-            "param_budget": 10_000_000,
-            "device": f"cuda ({torch.cuda.get_device_name(0)})" if torch.cuda.is_available() else "cpu",
-            "baselines": baselines,
-            "has_training_curves": (LOGS_DIR / "training_curves.png").exists(),
-            "has_baseline_chart": (LOGS_DIR / "baseline_comparison.png").exists(),
-        }
-    )
 
 
 def _hand_metadata(hand: list[str]) -> list[dict[str, object]]:
@@ -87,6 +73,59 @@ def _hand_metadata(hand: list[str]) -> list[dict[str, object]]:
     return items
 
 
+@app.get("/")
+def index():
+    return FileResponse(STATIC_DIR / "index.html")
+
+
+@app.get("/api/status")
+def status():
+    model, ckpt_name = _load_best_model()
+    eval_path = LOGS_DIR / "baseline_eval.json"
+    baselines = json.loads(eval_path.read_text(encoding="utf-8")) if eval_path.exists() else []
+    win_info = find_clash_window()
+    return JSONResponse(
+        {
+            "checkpoint": ckpt_name,
+            "param_count": model.count_parameters(),
+            "param_budget": 10_000_000,
+            "device": f"cuda ({torch.cuda.get_device_name(0)})" if torch.cuda.is_available() else "cpu",
+            "baselines": baselines,
+            "has_training_curves": (LOGS_DIR / "training_curves.png").exists(),
+            "has_baseline_chart": (LOGS_DIR / "baseline_comparison.png").exists(),
+            "active_deck": ACTIVE_DECK,
+            "detected_window": win_info["title"] if win_info else None,
+        }
+    )
+
+
+@app.get("/api/cards")
+def list_cards():
+    cards = sorted(
+        [
+            {
+                "name": c["name"],
+                "elixir": int(c["elixir"]),
+                "role": c["role"],
+                "card_type": c["card_type"],
+            }
+            for c in CARD_DB.values()
+        ],
+        key=lambda x: (x["elixir"], x["name"]),
+    )
+    return JSONResponse({"count": len(cards), "cards": cards, "default_deck": PLAYER_DEFAULT_DECK, "active_deck": ACTIVE_DECK})
+
+
+@app.post("/api/deck")
+def update_deck(req: DeckUpdateRequest):
+    global ACTIVE_DECK
+    valid = [c for c in req.deck if c in CARD_DB]
+    if len(valid) != 8:
+        return JSONResponse({"ok": False, "error": "Please select exactly 8 valid cards."}, status_code=400)
+    ACTIVE_DECK = valid
+    return JSONResponse({"ok": True, "active_deck": ACTIVE_DECK})
+
+
 @app.websocket("/ws/battle")
 async def battle_stream(
     ws: WebSocket,
@@ -99,17 +138,34 @@ async def battle_stream(
     model, ckpt_name = _load_best_model()
     device = next(model.parameters()).device
     delay = max(0.05, min(0.6, 0.22 / max(speed, 0.25)))
+    state = {"auto_play": not dry_run}
+
+    async def _listen_commands():
+        try:
+            while True:
+                raw = await ws.receive_text()
+                cmd = json.loads(raw)
+                if cmd.get("action") == "set_autoplay":
+                    state["auto_play"] = bool(cmd.get("enabled", False))
+        except Exception:
+            return
+
+    listener_task = asyncio.create_task(_listen_commands())
 
     try:
-        if mode == "bluestacks":
+        if mode in ("real", "bluestacks"):
             calib = EmulatorCalibration.load()
-            cap = ScreenCapture(calib)
-            extractor = VisionStateExtractor(calib, template_dir=ROOT_DIR / "data" / "card_templates")
-            ctrl = ADBController(calib, dry_run=dry_run)
+            cap = ScreenCapture(calib, auto_detect_window=True)
+            extractor = VisionStateExtractor(calib, template_dir=ROOT_DIR / "data" / "card_templates", deck=ACTIVE_DECK)
+            ctrl = ADBController(calib, dry_run=not state["auto_play"], input_mode="win32")
             ctrl.connect()
             try:
                 while True:
-                    frame = cap.grab_bgr()
+                    ctrl.dry_run = not state["auto_play"]
+                    if extractor.deck != ACTIVE_DECK:
+                        extractor.set_deck(ACTIVE_DECK)
+
+                    frame = cap.grab_bgr(crop_playfield=True)
                     obs = extractor.frame_to_observation(frame)
                     t0 = time.perf_counter()
                     with torch.no_grad():
@@ -117,18 +173,35 @@ async def battle_stream(
                         s = torch.from_numpy(obs["scalars"]).unsqueeze(0).to(device)
                         cm = torch.from_numpy(obs["card_mask"]).unsqueeze(0).bool().to(device)
                         tm = torch.from_numpy(obs["tile_mask"]).unsqueeze(0).bool().to(device)
-                        out = model.predict_with_heatmap(g, s, cm, tm, deterministic=True)
+                        out = model.predict_with_heatmap(g, s, cm, tm, deterministic=False)
                     latency_ms = (time.perf_counter() - t0) * 1000.0
 
                     c_act = int(out["card_action"][0])
                     t_act = int(out["tile_action"][0])
                     tx, ty = t_act % ARENA_W, t_act // ARENA_W
-                    executed = ctrl.play_card(c_act, tx, ty) if c_act != 4 else False
+                    executed = False
+                    if c_act != 4:
+                        executed = ctrl.play_card(c_act, tx, ty)
+                        if executed and state["auto_play"]:
+                            extractor.record_played_slot(c_act)
+
+                    # Encode downscaled JPEG of the live game screen for Chrome display
+                    frame_b64 = ""
+                    if frame.size > 0:
+                        preview = cv2.resize(frame, (324, 576))
+                        ok_jpg, buf = cv2.imencode(".jpg", preview, [cv2.IMWRITE_JPEG_QUALITY, 72])
+                        if ok_jpg:
+                            frame_b64 = base64.b64encode(buf.tobytes()).decode("ascii")
 
                     hand = list(obs["hand"])
+                    win_title = cap.last_window_info["title"] if cap.last_window_info else "No Clash Royale window detected"
                     await ws.send_json(
                         {
-                            "mode": "bluestacks",
+                            "mode": "real",
+                            "window_title": win_title,
+                            "window_found": cap.last_window_info is not None,
+                            "auto_play": state["auto_play"],
+                            "frame_b64": frame_b64,
                             "checkpoint": ckpt_name,
                             "param_count": model.count_parameters(),
                             "latency_ms": round(latency_ms, 2),
@@ -136,10 +209,11 @@ async def battle_stream(
                             "match_time": 0.0,
                             "time_remaining": 180.0,
                             "is_double_elixir": False,
-                            "opponent_policy": "Live Training Camp",
+                            "opponent_policy": "Real Clash Royale",
                             "hand": hand,
                             "hand_meta": _hand_metadata(hand),
-                            "next_card": "",
+                            "ready": obs["ready"],
+                            "next_card": extractor.cycle_queue[0] if extractor.cycle_queue else "",
                             "card_action": c_act,
                             "tile_x": tx,
                             "tile_y": ty,
@@ -160,25 +234,40 @@ async def battle_stream(
                                 for u in obs["units"]
                             ],
                             "spells": [],
-                            "towers": [],
+                            "towers": [
+                                {
+                                    "team": t.team,
+                                    "kind": t.kind,
+                                    "x": t.x,
+                                    "y": t.y,
+                                    "hp": round(t.hp),
+                                    "max_hp": round(t.max_hp),
+                                }
+                                for t in obs["towers"]
+                            ],
                             "crowns": [0, 0],
                             "winner": -2,
                         }
                     )
-                    await asyncio.sleep(delay)
+                    await asyncio.sleep(0.22)
             finally:
                 cap.close()
         else:
-            env = ClashRoyaleSimEnv(opponent_mode=opponent)
+            opp_model = model if opponent in ("self_play", "curriculum") else None
+            env = ClashRoyaleSimEnv(player_deck=ACTIVE_DECK, opponent_mode=opponent, opponent_model=opp_model)
             obs, _ = env.reset()
             while True:
+                if env.player_deck_template != ACTIVE_DECK:
+                    env = ClashRoyaleSimEnv(player_deck=ACTIVE_DECK, opponent_mode=opponent, opponent_model=opp_model)
+                    obs, _ = env.reset()
+
                 t0 = time.perf_counter()
                 with torch.no_grad():
                     g = torch.from_numpy(obs["grid"]).unsqueeze(0).to(device)
                     s = torch.from_numpy(obs["scalars"]).unsqueeze(0).to(device)
                     cm = torch.from_numpy(obs["card_mask"]).unsqueeze(0).bool().to(device)
                     tm = torch.from_numpy(obs["tile_mask"]).unsqueeze(0).bool().to(device)
-                    out = model.predict_with_heatmap(g, s, cm, tm, deterministic=True)
+                    out = model.predict_with_heatmap(g, s, cm, tm, deterministic=False)
                 latency_ms = (time.perf_counter() - t0) * 1000.0
 
                 c_act = int(out["card_action"][0])
@@ -190,6 +279,7 @@ async def battle_stream(
                 obs, _, term, trunc, info = env.step((c_act, t_act))
 
                 time_rem = max(0.0, (240.0 if env.in_overtime else 180.0) - env.match_time)
+                uid_pos = {e.uid: (round(e.x, 2), round(e.y, 2)) for e in env.entities}
                 await ws.send_json(
                     {
                         "mode": "sim",
@@ -219,6 +309,8 @@ async def battle_stream(
                                 "y": round(e.y, 2),
                                 "hp": round(e.hp),
                                 "max_hp": round(e.max_hp),
+                                "deploying": e.deploy_timer > 0,
+                                "target_pos": uid_pos.get(e.locked_uid),
                             }
                             for e in env.entities
                         ],
@@ -248,3 +340,5 @@ async def battle_stream(
                 await asyncio.sleep(delay)
     except WebSocketDisconnect:
         return
+    finally:
+        listener_task.cancel()

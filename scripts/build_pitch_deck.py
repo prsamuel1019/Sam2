@@ -338,8 +338,8 @@ def add_header_and_footer(slide, slide_num: int, tag: str, title: str, subtitle:
 
     # Footer
     add_rect(slide, 0.55, 7.12, 12.23, 0.01, BORDER_SLATE, rounded=False)
-    add_text_box(slide, 0.55, 7.16, 8.0, 0.28,
-                 "PS-AI-02  ·  Autonomous Clash Royale Agent (Trained From Scratch)",
+    add_text_box(slide, 0.55, 7.16, 8.5, 0.28,
+                 "PS-AI-02  ·  TileTactix — Autonomous Clash Royale Agent (Trained From Scratch)",
                  font_size=9.5, color=TEXT_MUTED)
     add_text_box(slide, 11.2, 7.16, 1.58, 0.28,
                  f"{slide_num} / 9", font_size=9.5, color=TEXT_MUTED, bold=True, align=PP_ALIGN.RIGHT)
@@ -388,12 +388,12 @@ def build_deck() -> Path:
                  "TRACK PS-AI-02  ·  AUTONOMOUS GAMEPLAY AGENT",
                  font_size=10.5, color=GOLD, bold=True, align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
 
-    add_text_box(s1, 0.55, 1.25, 12.2, 1.15,
-                 "Autonomous Clash Royale Agent\nTrained From Scratch",
-                 font_size=40, color=TEXT_WHITE, bold=True)
-    add_text_box(s1, 0.55, 2.58, 11.5, 0.65,
+    add_text_box(s1, 0.55, 1.10, 12.2, 1.25,
+                 "TileTactix — Autonomous Clash Royale Agent\nTrained From Scratch",
+                 font_size=33, color=TEXT_WHITE, bold=True)
+    add_text_box(s1, 0.55, 2.52, 12.2, 0.65,
                  "A Compact (<10M Params) PyTorch Actor-Critic Combining Human Imitation Learning + Fast 18x32 Simulator PPO",
-                 font_size=17, color=TEXT_LIGHT, bold=False)
+                 font_size=16, color=TEXT_LIGHT, bold=False)
 
     # Metric Callout Strip
     metrics = [

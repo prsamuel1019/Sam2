@@ -50,3 +50,15 @@ def test_dashboard_endpoints():
     assert res_status.status_code == 200
     data = res_status.json()
     assert data["param_count"] < 10_000_000
+
+    res_cards = client.get("/api/cards")
+    assert res_cards.status_code == 200
+    cards_data = res_cards.json()
+    assert cards_data["count"] == 110
+    assert len(cards_data["default_deck"]) == 8
+
+    # Widescreen 1920x1080 window auto-crops centered 9:16 playfield
+    from src.live.calibration import compute_playfield_rect
+
+    x0, y0, pw, ph = compute_playfield_rect(1920, 1080)
+    assert ph == 1080 and 605 <= pw <= 610 and x0 > 600

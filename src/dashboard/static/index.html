@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Clash Royale From-Scratch AI — Live Arena & Judge Dashboard</title>
+  <title>Clash Royale From-Scratch AI — Live Real Game & War Room</title>
   <style>
     :root {
       --bg: #090e1a;
@@ -19,178 +19,113 @@
       --elixir: #d946ef;
     }
     * { box-sizing: border-box; font-family: "Inter", "Segoe UI", system-ui, sans-serif; }
-    body { margin: 0; background: radial-gradient(circle at top, #172554 0%, var(--bg) 55%); color: var(--text); padding: 16px 20px; }
-    .topbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 14px; }
-    .brand h1 { margin: 0; font-size: 20px; font-weight: 800; letter-spacing: -0.02em; }
+    body { margin: 0; background: radial-gradient(circle at top, #172554 0%, var(--bg) 55%); color: var(--text); padding: 14px 18px; }
+    .topbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+    .brand h1 { margin: 0; font-size: 19px; font-weight: 800; letter-spacing: -0.02em; }
     .brand .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
     .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: #1d4ed8; color: #dbeafe; margin-right: 6px; }
-    .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .tabs { display: flex; gap: 6px; background: var(--panel); border: 1px solid var(--border); padding: 4px; border-radius: 10px; }
+    .tab-btn { background: transparent; color: var(--muted); border: none; padding: 7px 14px; border-radius: 7px; font-size: 12px; font-weight: 700; cursor: pointer; }
+    .tab-btn.active { background: #2563eb; color: #fff; }
+    .controls { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
     select, button { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); padding: 7px 11px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer; }
     button.primary { background: linear-gradient(135deg, #2563eb, #1d4ed8); border-color: #3b82f6; }
     button.toggle-on { background: #b45309; border-color: #f59e0b; }
+    button.autoplay-off { background: #166534; border-color: #22c55e; }
+    button.autoplay-on { background: #b91c1c; border-color: #ef4444; animation: pulse 1.2s infinite; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.72; } }
 
-    .layout { display: grid; grid-template-columns: 392px 1fr; gap: 16px; align-items: start; }
+    .layout { display: grid; grid-template-columns: auto 1fr; gap: 14px; align-items: start; }
+    .viewports { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
 
-    /* Authentic Portrait Game Frame */
     .phone-frame {
+      width: 356px;
       background: linear-gradient(180deg, #1f2937 0%, #0f172a 100%);
       border: 3px solid #334155;
-      border-radius: 22px;
-      padding: 10px;
-      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+      border-radius: 20px;
+      padding: 9px;
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.65);
     }
     .arena-hud-top {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 6px 10px;
-      background: rgba(15, 23, 42, 0.92);
-      border-radius: 12px 12px 4px 4px;
-      border: 1px solid #334155;
-      margin-bottom: 6px;
-      font-size: 12px;
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 5px 9px; background: rgba(15, 23, 42, 0.92);
+      border-radius: 10px 10px 4px 4px; border: 1px solid #334155; margin-bottom: 5px; font-size: 11px;
     }
-    .crown-box { display: flex; align-items: center; gap: 10px; font-weight: 800; }
+    .crown-box { display: flex; align-items: center; gap: 8px; font-weight: 800; }
     .crown-ally { color: #60a5fa; }
     .crown-enemy { color: #f87171; }
     .timer-box { text-align: right; font-weight: 800; font-variant-numeric: tabular-nums; }
-    .double-elixir { display: none; font-size: 10px; color: #f0abfc; font-weight: 800; animation: pulse 1s infinite; }
-    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+    .double-elixir { display: none; font-size: 10px; color: #f0abfc; font-weight: 800; }
 
-    canvas#arenaCanvas {
-      width: 100%;
-      height: auto;
-      display: block;
-      border-radius: 8px;
-      border: 2px solid #475569;
-      background: #166534;
-    }
+    .real-stage { position: relative; width: 100%; border-radius: 8px; overflow: hidden; border: 2px solid #475569; background: #020617; }
+    #realFeedImg { width: 100%; height: auto; display: block; }
+    #realOverlayCanvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+    canvas#arenaCanvas { width: 100%; height: auto; display: block; border-radius: 8px; border: 2px solid #475569; background: #166534; }
 
-    /* Clash Royale Bottom Card Hand + Elixir Dock */
-    .hand-dock {
-      margin-top: 8px;
-      background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%);
-      border: 1px solid #334155;
-      border-radius: 12px;
-      padding: 8px;
-    }
-    .hand-row { display: grid; grid-template-columns: 54px repeat(4, 1fr); gap: 6px; align-items: stretch; }
-    .next-card {
-      background: #0b1220;
-      border: 1px dashed #475569;
-      border-radius: 8px;
-      padding: 4px;
-      text-align: center;
-      display: flex;
-      flex-direction: column;
-      justify-content: center;
-      font-size: 10px;
-      color: var(--muted);
-    }
-    .card-slot {
-      position: relative;
-      background: linear-gradient(180deg, #334155 0%, #1e293b 100%);
-      border: 2px solid #475569;
-      border-radius: 9px;
-      padding: 6px 4px;
-      text-align: center;
-      transition: transform 0.12s ease, border-color 0.12s ease, opacity 0.12s ease;
-    }
-    .card-slot.active-play {
-      border-color: #facc15;
-      transform: translateY(-4px);
-      box-shadow: 0 0 14px rgba(250, 204, 21, 0.55);
-    }
-    .card-slot.unaffordable { opacity: 0.48; filter: grayscale(0.5); }
-    .card-cost {
-      position: absolute;
-      top: -6px;
-      left: -4px;
-      width: 20px;
-      height: 20px;
-      border-radius: 50%;
-      background: linear-gradient(135deg, #e879f9, #9333ea);
-      border: 1.5px solid #fdf4ff;
-      color: #fff;
-      font-size: 11px;
-      font-weight: 800;
-      line-height: 17px;
-    }
-    .card-name { font-size: 11px; font-weight: 700; margin-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .card-role { font-size: 9px; color: #94a3b8; text-transform: uppercase; margin-top: 2px; }
-    .card-conf { font-size: 10px; color: #38bdf8; font-weight: 700; margin-top: 2px; }
+    .hand-dock { margin-top: 7px; background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%); border: 1px solid #334155; border-radius: 10px; padding: 7px; }
+    .hand-row { display: grid; grid-template-columns: 50px repeat(4, 1fr); gap: 5px; align-items: stretch; }
+    .next-card { background: #0b1220; border: 1px dashed #475569; border-radius: 7px; padding: 4px; text-align: center; display: flex; flex-direction: column; justify-content: center; font-size: 9px; color: var(--muted); }
+    .card-slot { position: relative; background: linear-gradient(180deg, #334155 0%, #1e293b 100%); border: 2px solid #475569; border-radius: 8px; padding: 5px 3px; text-align: center; }
+    .card-slot.active-play { border-color: #facc15; transform: translateY(-3px); box-shadow: 0 0 12px rgba(250, 204, 21, 0.55); }
+    .card-slot.unaffordable { opacity: 0.45; filter: grayscale(0.5); }
+    .card-cost { position: absolute; top: -6px; left: -4px; width: 18px; height: 18px; border-radius: 50%; background: linear-gradient(135deg, #e879f9, #9333ea); border: 1.5px solid #fdf4ff; color: #fff; font-size: 10px; font-weight: 800; line-height: 15px; }
+    .card-name { font-size: 10px; font-weight: 700; margin-top: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .card-role { font-size: 8px; color: #94a3b8; text-transform: uppercase; margin-top: 1px; }
+    .card-conf { font-size: 9px; color: #38bdf8; font-weight: 700; margin-top: 2px; }
 
-    .elixir-wrap { margin-top: 8px; display: flex; align-items: center; gap: 8px; }
-    .elixir-drop {
-      width: 26px; height: 26px; border-radius: 50%;
-      background: linear-gradient(135deg, #f0abfc, #a21caf);
-      border: 2px solid #fae8ff;
-      display: flex; align-items: center; justify-content: center;
-      font-weight: 800; font-size: 12px; color: #fff;
-    }
-    .elixir-track {
-      position: relative; flex: 1; height: 18px;
-      background: #090d16; border: 1.5px solid #475569; border-radius: 999px; overflow: hidden;
-    }
-    .elixir-fill {
-      height: 100%;
-      background: linear-gradient(90deg, #9333ea 0%, #e879f9 100%);
-      transition: width 0.12s linear;
-    }
-    .elixir-ticks {
-      position: absolute; inset: 0;
-      background: repeating-linear-gradient(90deg, transparent, transparent calc(10% - 1px), rgba(15, 23, 42, 0.75) calc(10% - 1px), rgba(15, 23, 42, 0.75) 10%);
-    }
+    .elixir-wrap { margin-top: 7px; display: flex; align-items: center; gap: 7px; }
+    .elixir-drop { width: 24px; height: 24px; border-radius: 50%; background: linear-gradient(135deg, #f0abfc, #a21caf); border: 2px solid #fae8ff; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 11px; color: #fff; }
+    .elixir-track { position: relative; flex: 1; height: 16px; background: #090d16; border: 1.5px solid #475569; border-radius: 999px; overflow: hidden; }
+    .elixir-fill { height: 100%; background: linear-gradient(90deg, #9333ea 0%, #e879f9 100%); transition: width 0.12s linear; }
+    .elixir-ticks { position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent, transparent calc(10% - 1px), rgba(15, 23, 42, 0.75) calc(10% - 1px), rgba(15, 23, 42, 0.75) 10%); }
 
-    /* Right Panel */
-    .right-col { display: flex; flex-direction: column; gap: 14px; }
-    .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px; }
-    .panel h3 { margin: 0 0 10px; font-size: 14px; font-weight: 700; color: #e2e8f0; }
+    .right-col { display: flex; flex-direction: column; gap: 12px; min-width: 340px; }
+    .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; }
+    .panel h3 { margin: 0 0 8px; font-size: 13px; font-weight: 700; color: #e2e8f0; display: flex; justify-content: space-between; align-items: center; }
 
     .kpi-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
-    .kpi { background: #0b1220; border: 1px solid #1e293b; padding: 10px; border-radius: 10px; }
-    .kpi .k { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
-    .kpi .v { font-size: 15px; font-weight: 800; margin-top: 3px; color: #f8fafc; }
+    .kpi { background: #0b1220; border: 1px solid #1e293b; padding: 8px 10px; border-radius: 8px; }
+    .kpi .k { font-size: 10px; color: var(--muted); text-transform: uppercase; }
+    .kpi .v { font-size: 14px; font-weight: 800; margin-top: 2px; }
 
-    .mid-grid { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 14px; }
-    .bar-row { display: flex; align-items: center; gap: 8px; margin-bottom: 7px; font-size: 12px; }
-    .bar-label { width: 130px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .bar-track { flex: 1; height: 13px; background: #0b1220; border-radius: 999px; overflow: hidden; }
+    .mid-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .bar-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 12px; }
+    .bar-label { width: 120px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .bar-track { flex: 1; height: 12px; background: #0b1220; border-radius: 999px; overflow: hidden; }
     .bar-fill { height: 100%; border-radius: 999px; transition: width 0.12s ease; }
 
-    .action-log {
-      height: 156px; overflow-y: auto; background: #0b1220; border: 1px solid #1e293b;
-      border-radius: 8px; padding: 8px; font-family: ui-monospace, Consolas, monospace; font-size: 11px; line-height: 1.5;
-    }
-    .log-entry { color: #cbd5e1; border-bottom: 1px solid #172033; padding: 2px 0; }
-    .log-play { color: #fde047; }
+    .action-log { height: 140px; overflow-y: auto; background: #0b1220; border: 1px solid #1e293b; border-radius: 8px; padding: 8px; font-family: ui-monospace, Consolas, monospace; font-size: 11px; line-height: 1.45; }
+    .log-play { color: #fde047; border-bottom: 1px solid #172033; padding: 2px 0; }
 
-    .charts-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .deck-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+    .deck-grid select { width: 100%; font-size: 11px; padding: 5px; }
+
+    .charts-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     .charts-grid img { width: 100%; border-radius: 8px; border: 1px solid var(--border); background: #fff; }
-    table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 10px; }
-    th, td { padding: 6px 8px; border-bottom: 1px solid #1e293b; text-align: left; }
-    th { color: var(--muted); font-size: 11px; text-transform: uppercase; }
+    table { width: 100%; border-collapse: collapse; font-size: 11px; margin-top: 8px; }
+    th, td { padding: 5px 7px; border-bottom: 1px solid #1e293b; text-align: left; }
+    th { color: var(--muted); font-size: 10px; text-transform: uppercase; }
 
-    @media (max-width: 1020px) {
-      .layout { grid-template-columns: 1fr; }
-      .kpi-grid { grid-template-columns: repeat(2, 1fr); }
-      .mid-grid, .charts-grid { grid-template-columns: 1fr; }
-    }
+    @media (max-width: 1180px) { .layout { grid-template-columns: 1fr; } .kpi-grid { grid-template-columns: repeat(2, 1fr); } .mid-grid, .charts-grid { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
   <div class="topbar">
     <div class="brand">
-      <h1><span class="badge">PS-AI-02</span> Clash Royale Autonomous Agent — Live Arena &amp; War Room</h1>
-      <div class="sub">From-Scratch Actor-Critic (`&lt;10M` Params, Blank Random Weights) · Real-Time `18×32` Spatial Heatmap &amp; Benchmark Proofs</div>
+      <h1><span class="badge">PS-AI-02</span> ClashRoyale-RL — Plug-and-Play Agent &amp; Live War Room</h1>
+      <div class="sub">From-Scratch `690K` Actor-Critic (`ppo_best.pt`, `100%` Eval Win Rate) · Supports All `110` Cards · Real-Time Heatmap</div>
     </div>
+
+    <div class="tabs">
+      <button id="tabReal" class="tab-btn" onclick="switchMode('real')">Real Clash Royale + Heatmap</button>
+      <button id="tabSim" class="tab-btn active" onclick="switchMode('sim')">AI Simulator Arena</button>
+    </div>
+
     <div class="controls">
-      <select id="modeSelect">
-        <option value="sim">Simulator Arena (Trained Agent)</option>
-        <option value="bluestacks">BlueStacks Live (Dry Run)</option>
-      </select>
+      <button id="autoPlayBtn" class="autoplay-off" style="display:none;" onclick="toggleAutoPlay()">Enable Auto-Play (Dry-Run)</button>
       <select id="oppSelect">
-        <option value="curriculum">Opponent: Mixed Curriculum</option>
+        <option value="curriculum">Opponent: Mixed + Self-Play</option>
+        <option value="self_play">Opponent: AI Self-Play</option>
         <option value="bridge_spam">Opponent: Bridge Spam</option>
         <option value="heavy_push">Opponent: Heavy Beatdown</option>
         <option value="hog_cycle">Opponent: Hog Cycle</option>
@@ -203,41 +138,55 @@
       </select>
       <button id="heatmapBtn" class="toggle-on" onclick="toggleHeatmap()">Heatmap: ON</button>
       <button id="pauseBtn" onclick="togglePause()">Pause</button>
-      <button class="primary" onclick="connectWS()">Restart Match</button>
+      <button class="primary" onclick="connectWS()">Reconnect</button>
     </div>
   </div>
 
   <div class="layout">
-    <!-- Left: Authentic Clash Royale Portrait Frame -->
-    <div class="phone-frame">
-      <div class="arena-hud-top">
-        <div class="crown-box">
-          <span class="crown-ally" id="allyCrowns">BLUE 0</span>
-          <span style="color:#64748b;">vs</span>
-          <span class="crown-enemy" id="enemyCrowns">0 RED</span>
-          <span id="oppBadge" style="font-size:10px;color:#cbd5e1;background:#1e293b;padding:2px 6px;border-radius:6px;">curriculum</span>
+    <!-- Left Viewports: Real Game Viewport (in Real Mode) + Canonical AI Tactical Arena -->
+    <div class="viewports">
+      <div class="phone-frame" id="realFrameBox" style="display:none;">
+        <div class="arena-hud-top">
+          <div style="font-weight:700;color:#38bdf8;" id="winStatusTitle">Searching for Clash Royale...</div>
+          <div style="font-size:10px;color:#facc15;" id="autoPlayBadge">OBSERVE ONLY</div>
         </div>
-        <div class="timer-box">
-          <div id="matchTimer">03:00</div>
-          <div id="doubleBadge" class="double-elixir">2x ELIXIR</div>
+        <div class="real-stage">
+          <img id="realFeedImg" alt="Live Clash Royale Feed" />
+          <canvas id="realOverlayCanvas" width="324" height="576"></canvas>
+        </div>
+        <div style="font-size:11px;color:#94a3b8;margin-top:6px;text-align:center;">
+          Auto-crops centered 9:16 playfield from Google Play Games / BlueStacks / LDPlayer
         </div>
       </div>
 
-      <canvas id="arenaCanvas" width="360" height="640"></canvas>
-
-      <div class="hand-dock">
-        <div class="hand-row" id="handRow"></div>
-        <div class="elixir-wrap">
-          <div class="elixir-drop" id="elixirNum">5</div>
-          <div class="elixir-track">
-            <div class="elixir-fill" id="elixirBar" style="width:50%"></div>
-            <div class="elixir-ticks"></div>
+      <div class="phone-frame">
+        <div class="arena-hud-top">
+          <div class="crown-box">
+            <span class="crown-ally" id="allyCrowns">BLUE 0</span>
+            <span style="color:#64748b;">vs</span>
+            <span class="crown-enemy" id="enemyCrowns">0 RED</span>
+            <span id="oppBadge" style="font-size:10px;color:#cbd5e1;background:#1e293b;padding:2px 6px;border-radius:6px;">sim</span>
+          </div>
+          <div class="timer-box">
+            <div id="matchTimer">03:00</div>
+            <div id="doubleBadge" class="double-elixir">2x ELIXIR</div>
+          </div>
+        </div>
+        <canvas id="arenaCanvas" width="360" height="640"></canvas>
+        <div class="hand-dock">
+          <div class="hand-row" id="handRow"></div>
+          <div class="elixir-wrap">
+            <div class="elixir-drop" id="elixirNum">5</div>
+            <div class="elixir-track">
+              <div class="elixir-fill" id="elixirBar" style="width:50%"></div>
+              <div class="elixir-ticks"></div>
+            </div>
           </div>
         </div>
       </div>
     </div>
 
-    <!-- Right: Judge Telemetry, Confidence, Action Log & Training Charts -->
+    <!-- Right Column -->
     <div class="right-col">
       <div class="panel">
         <div class="kpi-grid">
@@ -247,6 +196,17 @@
           <div class="kpi"><div class="k">Compute Device</div><div class="v" id="deviceName">-</div></div>
           <div class="kpi"><div class="k">Live Record (W-L)</div><div class="v" id="liveRecord">0 - 0</div></div>
         </div>
+      </div>
+
+      <div class="panel">
+        <h3>
+          <span>Active 8-Card Deck (All 110 Cards Supported)</span>
+          <span style="display:flex;gap:6px;">
+            <button onclick="resetStarterDeck()" style="padding:4px 8px;font-size:11px;">Starter 8 Default</button>
+            <button class="primary" onclick="saveDeck()" style="padding:4px 10px;font-size:11px;">Apply Deck</button>
+          </span>
+        </h3>
+        <div class="deck-grid" id="deckGrid"></div>
       </div>
 
       <div class="mid-grid">
@@ -269,12 +229,43 @@
   </div>
 
   <script>
+    const params = new URLSearchParams(location.search);
+    let currentMode = params.get("mode") === "real" ? "real" : "sim";
     let ws = null;
     let showHeatmap = true;
     let paused = false;
+    let autoPlay = false;
     let wins = 0, losses = 0, lastWinnerSent = -2;
+    let allCards = [], defaultDeck = [];
+
     const canvas = document.getElementById("arenaCanvas");
     const ctx = canvas.getContext("2d");
+    const realOverlay = document.getElementById("realOverlayCanvas");
+    const realCtx = realOverlay.getContext("2d");
+
+    function switchMode(mode) {
+      currentMode = mode;
+      document.getElementById("tabReal").classList.toggle("active", mode === "real");
+      document.getElementById("tabSim").classList.toggle("active", mode === "sim");
+      document.getElementById("realFrameBox").style.display = mode === "real" ? "block" : "none";
+      document.getElementById("autoPlayBtn").style.display = mode === "real" ? "inline-block" : "none";
+      document.getElementById("oppSelect").style.display = mode === "sim" ? "inline-block" : "none";
+      document.getElementById("speedSelect").style.display = mode === "sim" ? "inline-block" : "none";
+      connectWS();
+    }
+
+    function toggleAutoPlay() {
+      autoPlay = !autoPlay;
+      const btn = document.getElementById("autoPlayBtn");
+      const badge = document.getElementById("autoPlayBadge");
+      btn.textContent = autoPlay ? "Auto-Play ACTIVE (Click to Stop)" : "Enable Auto-Play (Dry-Run)";
+      btn.className = autoPlay ? "autoplay-on" : "autoplay-off";
+      badge.textContent = autoPlay ? "AUTO-PLAY LIVE" : "OBSERVE ONLY";
+      badge.style.color = autoPlay ? "#4ade80" : "#facc15";
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ action: "set_autoplay", enabled: autoPlay }));
+      }
+    }
 
     function toggleHeatmap() {
       showHeatmap = !showHeatmap;
@@ -286,6 +277,46 @@
     function togglePause() {
       paused = !paused;
       document.getElementById("pauseBtn").textContent = paused ? "Resume" : "Pause";
+    }
+
+    async function loadDeckPicker() {
+      const res = await fetch("/api/cards");
+      const data = await res.json();
+      allCards = data.cards;
+      defaultDeck = data.default_deck;
+      renderDeckSelects(data.active_deck);
+    }
+
+    function renderDeckSelects(active) {
+      const grid = document.getElementById("deckGrid");
+      grid.innerHTML = "";
+      for (let i = 0; i < 8; i++) {
+        const sel = document.createElement("select");
+        sel.id = `deckSlot${i}`;
+        allCards.forEach(c => {
+          const opt = document.createElement("option");
+          opt.value = c.name;
+          opt.textContent = `(${c.elixir}) ${c.name}`;
+          if (c.name === active[i]) opt.selected = true;
+          sel.appendChild(opt);
+        });
+        grid.appendChild(sel);
+      }
+    }
+
+    function resetStarterDeck() {
+      renderDeckSelects(defaultDeck);
+      saveDeck();
+    }
+
+    async function saveDeck() {
+      const deck = [];
+      for (let i = 0; i < 8; i++) deck.push(document.getElementById(`deckSlot${i}`).value);
+      await fetch("/api/deck", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ deck })
+      });
     }
 
     async function loadStatus() {
@@ -310,13 +341,41 @@
       }
     }
 
+    function drawRealOverlay(msg) {
+      if (msg.frame_b64) {
+        document.getElementById("realFeedImg").src = "data:image/jpeg;base64," + msg.frame_b64;
+      }
+      document.getElementById("winStatusTitle").textContent = msg.window_found ? `Live: ${msg.window_title}` : "Open Clash Royale to begin";
+      realCtx.clearRect(0, 0, realOverlay.width, realOverlay.height);
+      const ax1 = 0.055 * realOverlay.width, ay1 = 0.095 * realOverlay.height;
+      const aw = (0.945 - 0.055) * realOverlay.width, ah = (0.775 - 0.095) * realOverlay.height;
+      const cw = aw / 18, ch = ah / 32;
+
+      if (showHeatmap && msg.heatmap) {
+        let maxP = 0.001;
+        for (let y = 0; y < 32; y++) for (let x = 0; x < 18; x++) maxP = Math.max(maxP, msg.heatmap[y][x]);
+        for (let y = 0; y < 32; y++) {
+          for (let x = 0; x < 18; x++) {
+            const p = msg.heatmap[y][x] / maxP;
+            if (p > 0.14) {
+              realCtx.fillStyle = `rgba(250, 204, 21, ${(p * 0.55).toFixed(2)})`;
+              realCtx.fillRect(ax1 + x * cw, ay1 + y * ch, cw, ch);
+            }
+          }
+        }
+      }
+      if (msg.card_action < 4) {
+        realCtx.strokeStyle = "#fde047";
+        realCtx.lineWidth = 2.5;
+        realCtx.strokeRect(ax1 + msg.tile_x * cw, ay1 + msg.tile_y * ch, cw, ch);
+      }
+    }
+
     function drawTower(x, y, cw, ch, t) {
       const px = x * cw, py = y * ch;
       const size = t.kind === "king" ? 2.2 * cw : 1.7 * cw;
       const half = size / 2;
       const isAlly = t.team === 0;
-
-      // Stone base + shadow
       ctx.fillStyle = "rgba(0,0,0,0.35)";
       ctx.fillRect(px - half + 2, py - half + 4, size, size);
       ctx.fillStyle = "#94a3b8";
@@ -324,8 +383,6 @@
       ctx.strokeStyle = "#1e293b";
       ctx.lineWidth = 2;
       ctx.strokeRect(px - half, py - half, size, size);
-
-      // Colored roof turret
       ctx.fillStyle = isAlly ? "#2563eb" : "#dc2626";
       ctx.fillRect(px - half + 4, py - half + 4, size - 8, size - 8);
       if (t.kind === "king") {
@@ -334,15 +391,12 @@
         ctx.textAlign = "center";
         ctx.fillText("♛", px, py + 4);
       }
-
-      // HP Bar
       const ratio = Math.max(0, Math.min(1, t.hp / Math.max(1, t.max_hp)));
       const bw = size + 10;
       ctx.fillStyle = "#0f172a";
       ctx.fillRect(px - bw / 2, py - half - 10, bw, 6);
       ctx.fillStyle = isAlly ? "#38bdf8" : "#f87171";
       ctx.fillRect(px - bw / 2 + 1, py - half - 9, (bw - 2) * ratio, 4);
-
       ctx.fillStyle = "#ffffff";
       ctx.font = "bold 9px sans-serif";
       ctx.textAlign = "center";
@@ -362,54 +416,29 @@
       const W = canvas.width, H = canvas.height;
       const cw = W / 18, ch = H / 32;
       ctx.clearRect(0, 0, W, H);
-
-      // 1. Checkered Clash Royale Arena Grass
       for (let y = 0; y < 32; y++) {
         for (let x = 0; x < 18; x++) {
-          const isEnemyHalf = y < 15;
-          if (isEnemyHalf) {
-            ctx.fillStyle = (x + y) % 2 === 0 ? "#1f6f3a" : "#1b6333";
-          } else {
-            ctx.fillStyle = (x + y) % 2 === 0 ? "#248244" : "#20753c";
-          }
+          ctx.fillStyle = y < 15 ? ((x + y) % 2 === 0 ? "#1f6f3a" : "#1b6333") : ((x + y) % 2 === 0 ? "#248244" : "#20753c");
           ctx.fillRect(x * cw, y * ch, cw + 0.5, ch + 0.5);
         }
       }
-
-      // 2. Dirt Lane Paths (left x=3.5, right x=14.5)
       ctx.fillStyle = "rgba(217, 179, 130, 0.30)";
       ctx.fillRect(3.0 * cw, 5.5 * ch, 1.5 * cw, 21 * ch);
       ctx.fillRect(13.5 * cw, 5.5 * ch, 1.5 * cw, 21 * ch);
       ctx.fillRect(3.5 * cw, 4.0 * ch, 11.0 * cw, 1.3 * ch);
       ctx.fillRect(3.5 * cw, 26.7 * ch, 11.0 * cw, 1.3 * ch);
 
-      // 3. River & Wooden Bridges
       const grad = ctx.createLinearGradient(0, 15 * ch, 0, 17 * ch);
-      grad.addColorStop(0, "#0369a1");
-      grad.addColorStop(0.5, "#0ea5e9");
-      grad.addColorStop(1, "#0369a1");
+      grad.addColorStop(0, "#0369a1"); grad.addColorStop(0.5, "#0ea5e9"); grad.addColorStop(1, "#0369a1");
       ctx.fillStyle = grad;
       ctx.fillRect(0, 15 * ch, W, 2 * ch);
-
-      // River stone edges
-      ctx.fillStyle = "#64748b";
-      ctx.fillRect(0, 14.85 * ch, W, 0.2 * ch);
-      ctx.fillRect(0, 16.95 * ch, W, 0.2 * ch);
-
-      // Left & Right Bridges
       [3 * cw, 13 * cw].forEach(bx => {
-        ctx.fillStyle = "#92400e";
-        ctx.fillRect(bx, 14.7 * ch, 2 * cw, 2.6 * ch);
+        ctx.fillStyle = "#92400e"; ctx.fillRect(bx, 14.7 * ch, 2 * cw, 2.6 * ch);
         ctx.fillStyle = "#b45309";
-        for (let p = 0; p < 5; p++) {
-          ctx.fillRect(bx + 2, 14.8 * ch + p * (0.5 * ch), 2 * cw - 4, 0.35 * ch);
-        }
-        ctx.strokeStyle = "#451a03";
-        ctx.lineWidth = 2;
-        ctx.strokeRect(bx, 14.7 * ch, 2 * cw, 2.6 * ch);
+        for (let p = 0; p < 5; p++) ctx.fillRect(bx + 2, 14.8 * ch + p * (0.5 * ch), 2 * cw - 4, 0.35 * ch);
+        ctx.strokeStyle = "#451a03"; ctx.lineWidth = 2; ctx.strokeRect(bx, 14.7 * ch, 2 * cw, 2.6 * ch);
       });
 
-      // 4. Placement Heatmap Overlay
       if (showHeatmap && msg.heatmap) {
         let maxP = 0.001;
         for (let y = 0; y < 32; y++) for (let x = 0; x < 18; x++) maxP = Math.max(maxP, msg.heatmap[y][x]);
@@ -424,66 +453,54 @@
         }
       }
 
-      // 5. Towers
-      (msg.towers || []).forEach(t => {
-        if (t.hp > 0) drawTower(t.x, t.y, cw, ch, t);
-      });
-
-      // 6. Active Spells
+      (msg.towers || []).forEach(t => { if (t.hp > 0) drawTower(t.x, t.y, cw, ch, t); });
       (msg.spells || []).forEach(sp => {
-        ctx.beginPath();
-        ctx.arc((sp.x + 0.5) * cw, (sp.y + 0.5) * ch, sp.radius * cw, 0, Math.PI * 2);
+        ctx.beginPath(); ctx.arc((sp.x + 0.5) * cw, (sp.y + 0.5) * ch, sp.radius * cw, 0, Math.PI * 2);
         ctx.fillStyle = sp.name === "Arrows" ? "rgba(56, 189, 248, 0.25)" : "rgba(249, 115, 22, 0.32)";
-        ctx.fill();
-        ctx.strokeStyle = sp.name === "Arrows" ? "#38bdf8" : "#fb923c";
-        ctx.lineWidth = 2;
-        ctx.stroke();
+        ctx.fill(); ctx.strokeStyle = sp.name === "Arrows" ? "#38bdf8" : "#fb923c"; ctx.lineWidth = 2; ctx.stroke();
       });
 
-      // 7. Units with team rings, role icons, names, and HP bars
       (msg.units || []).forEach(u => {
-        const ux = (u.x + 0.5) * cw;
-        const uy = (u.y + 0.5) * ch;
+        if (u.target_pos) {
+          ctx.save(); ctx.setLineDash([3, 3]);
+          ctx.strokeStyle = u.team === 0 ? "rgba(96,165,250,0.45)" : "rgba(248,113,113,0.45)";
+          ctx.lineWidth = 1.2; ctx.beginPath();
+          ctx.moveTo((u.x + 0.5) * cw, (u.y + 0.5) * ch);
+          ctx.lineTo((u.target_pos[0] + 0.5) * cw, (u.target_pos[1] + 0.5) * ch);
+          ctx.stroke(); ctx.restore();
+        }
+      });
+
+      (msg.units || []).forEach(u => {
+        const ux = (u.x + 0.5) * cw, uy = (u.y + 0.5) * ch;
         const isAlly = u.team === 0;
         const r = u.role === "tank" ? 11 : (u.role === "swarm" ? 6 : 8.5);
-
-        ctx.beginPath();
-        ctx.arc(ux, uy, r, 0, Math.PI * 2);
+        if (u.deploying) {
+          ctx.beginPath(); ctx.arc(ux, uy, r + 5, 0, Math.PI * 2);
+          ctx.strokeStyle = "rgba(253, 224, 71, 0.85)"; ctx.lineWidth = 2; ctx.stroke();
+        }
+        ctx.beginPath(); ctx.arc(ux, uy, r, 0, Math.PI * 2);
         ctx.fillStyle = isAlly ? "#2563eb" : "#dc2626";
-        ctx.fill();
-        ctx.strokeStyle = u.is_flying ? "#fef08a" : "#ffffff";
-        ctx.lineWidth = 1.6;
-        ctx.stroke();
-
-        ctx.fillStyle = "#ffffff";
-        ctx.font = "9px sans-serif";
-        ctx.textAlign = "center";
+        ctx.globalAlpha = u.deploying ? 0.65 : 1.0; ctx.fill(); ctx.globalAlpha = 1.0;
+        ctx.strokeStyle = u.is_flying ? "#fef08a" : "#ffffff"; ctx.lineWidth = 1.6; ctx.stroke();
+        ctx.fillStyle = "#ffffff"; ctx.font = "9px sans-serif"; ctx.textAlign = "center";
         ctx.fillText(roleGlyph(u), ux, uy + 3);
-
         if (u.max_hp > 0) {
           const hpPct = Math.max(0, Math.min(1, u.hp / u.max_hp));
-          ctx.fillStyle = "#0f172a";
-          ctx.fillRect(ux - 11, uy - r - 6, 22, 4);
-          ctx.fillStyle = isAlly ? "#60a5fa" : "#f87171";
-          ctx.fillRect(ux - 10, uy - r - 5, 20 * hpPct, 2);
+          ctx.fillStyle = "#0f172a"; ctx.fillRect(ux - 11, uy - r - 6, 22, 4);
+          ctx.fillStyle = isAlly ? "#60a5fa" : "#f87171"; ctx.fillRect(ux - 10, uy - r - 5, 20 * hpPct, 2);
         }
         if (u.role !== "swarm") {
-          ctx.fillStyle = "rgba(255,255,255,0.88)";
-          ctx.font = "8px sans-serif";
+          ctx.fillStyle = "rgba(255,255,255,0.88)"; ctx.font = "8px sans-serif";
           ctx.fillText(u.name, ux, uy + r + 9);
         }
       });
 
-      // 8. Selected Drop Target Crosshair
       if (msg.card_action < 4) {
-        const tx = (msg.tile_x + 0.5) * cw;
-        const ty = (msg.tile_y + 0.5) * ch;
-        ctx.strokeStyle = "#fde047";
-        ctx.lineWidth = 2.5;
+        const tx = (msg.tile_x + 0.5) * cw, ty = (msg.tile_y + 0.5) * ch;
+        ctx.strokeStyle = "#fde047"; ctx.lineWidth = 2.5;
         ctx.strokeRect(msg.tile_x * cw, msg.tile_y * ch, cw, ch);
-        ctx.beginPath();
-        ctx.arc(tx, ty, 12, 0, Math.PI * 2);
-        ctx.stroke();
+        ctx.beginPath(); ctx.arc(tx, ty, 12, 0, Math.PI * 2); ctx.stroke();
       }
     }
 
@@ -491,15 +508,13 @@
       document.getElementById("ckptName").textContent = msg.checkpoint;
       document.getElementById("paramCount").textContent = `${(msg.param_count / 1e6).toFixed(2)}M / 10M`;
       document.getElementById("latencyMs").textContent = msg.latency_ms + " ms";
-      document.getElementById("oppBadge").textContent = msg.opponent_policy || "sim";
-
+      document.getElementById("oppBadge").textContent = msg.opponent_policy || msg.mode;
       if (msg.crowns) {
         document.getElementById("allyCrowns").textContent = `BLUE ${msg.crowns[0]}`;
         document.getElementById("enemyCrowns").textContent = `${msg.crowns[1]} RED`;
       }
       if (msg.winner !== undefined && msg.winner !== -2 && lastWinnerSent === -2) {
-        if (msg.winner === 0) wins += 1;
-        else if (msg.winner === 1) losses += 1;
+        if (msg.winner === 0) wins += 1; else if (msg.winner === 1) losses += 1;
         document.getElementById("liveRecord").textContent = `${wins} - ${losses}`;
       }
       lastWinnerSent = msg.winner ?? -2;
@@ -510,31 +525,22 @@
       document.getElementById("matchTimer").textContent = `${mm}:${ss}`;
       document.getElementById("doubleBadge").style.display = msg.is_double_elixir ? "block" : "none";
 
-      // Elixir Bar
       document.getElementById("elixirNum").textContent = Math.floor(msg.elixir);
       document.getElementById("elixirBar").style.width = `${Math.min(100, msg.elixir * 10)}%`;
 
-      // Hand Card Dock
       const meta = msg.hand_meta || [];
       const probs = msg.card_probs || [];
-      let dockHtml = `<div class="next-card"><div>NEXT</div><strong style="color:#e2e8f0;margin-top:3px;font-size:10px;">${msg.next_card || "-"}</strong></div>`;
+      const ready = msg.ready || [true, true, true, true];
+      let dockHtml = `<div class="next-card"><div>NEXT</div><strong style="color:#e2e8f0;margin-top:3px;font-size:9px;">${msg.next_card || "-"}</strong></div>`;
       for (let i = 0; i < 4; i++) {
         const card = meta[i] || { name: `Slot ${i + 1}`, elixir: 0, role: "-" };
-        const affordable = msg.elixir + 1e-4 >= card.elixir;
-        const isPlay = msg.card_action === i;
-        const cls = `card-slot ${isPlay ? "active-play" : ""} ${!affordable ? "unaffordable" : ""}`;
+        const affordable = (msg.elixir + 1e-4 >= card.elixir) && (ready[i] !== false);
+        const cls = `card-slot ${msg.card_action === i ? "active-play" : ""} ${!affordable ? "unaffordable" : ""}`;
         const pct = Math.round((probs[i] || 0) * 100);
-        dockHtml += `
-          <div class="${cls}">
-            <div class="card-cost">${card.elixir}</div>
-            <div class="card-name" title="${card.name}">${card.name}</div>
-            <div class="card-role">${card.role}</div>
-            <div class="card-conf">${pct}%</div>
-          </div>`;
+        dockHtml += `<div class="${cls}"><div class="card-cost">${card.elixir}</div><div class="card-name">${card.name}</div><div class="card-role">${card.role}</div><div class="card-conf">${pct}%</div></div>`;
       }
       document.getElementById("handRow").innerHTML = dockHtml;
 
-      // Confidence Bars
       const labels = [...(msg.hand || ["Slot 1", "Slot 2", "Slot 3", "Slot 4"]), "WAIT (Save Elixir)"];
       document.getElementById("cardBars").innerHTML = labels.map((lbl, i) => {
         const pct = Math.round((probs[i] || 0) * 100);
@@ -542,14 +548,13 @@
         return `<div class="bar-row"><div class="bar-label">${lbl}</div><div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${col}"></div></div><div style="width:36px;text-align:right">${pct}%</div></div>`;
       }).join("");
 
-      // Log plays
       if (msg.card_action < 4) {
         const logBox = document.getElementById("actionLog");
         const cName = msg.hand[msg.card_action];
         const pct = Math.round((probs[msg.card_action] || 0) * 100);
         const line = document.createElement("div");
-        line.className = "log-entry log-play";
-        line.textContent = `[${mm}:${ss}] PLAY ${cName} @ (${msg.tile_x}, ${msg.tile_y}) | ${pct}% | ${msg.latency_ms}ms`;
+        line.className = "log-play";
+        line.textContent = `[${mm}:${ss}] ${msg.mode === "real" ? (msg.auto_play ? "CLICK" : "DRY") : "PLAY"} ${cName} @ (${msg.tile_x}, ${msg.tile_y}) | ${pct}% | ${msg.latency_ms}ms`;
         logBox.prepend(line);
         while (logBox.children.length > 30) logBox.removeChild(logBox.lastChild);
       }
@@ -557,21 +562,22 @@
 
     function connectWS() {
       if (ws) ws.close();
-      const mode = document.getElementById("modeSelect").value;
       const opp = document.getElementById("oppSelect").value;
       const spd = document.getElementById("speedSelect").value;
       const proto = location.protocol === "https:" ? "wss" : "ws";
-      ws = new WebSocket(`${proto}://${location.host}/ws/battle?mode=${mode}&opponent=${opp}&speed=${spd}&dry_run=true`);
+      ws = new WebSocket(`${proto}://${location.host}/ws/battle?mode=${currentMode}&opponent=${opp}&speed=${spd}&dry_run=${!autoPlay}`);
       ws.onmessage = (ev) => {
         if (paused) return;
         const msg = JSON.parse(ev.data);
+        if (msg.mode === "real") drawRealOverlay(msg);
         drawArena(msg);
         updateDockAndHUD(msg);
       };
     }
 
     loadStatus();
-    connectWS();
+    loadDeckPicker();
+    switchMode(currentMode);
   </script>
 </body>
 </html>

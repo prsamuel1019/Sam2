@@ -16,11 +16,11 @@ ENRICHED_JSON_PATH = ROOT_DIR / "data" / "cards_enriched.json"
 
 PLAYER_DEFAULT_DECK: list[str] = [
     "Giant",
-    "Valkyrie",
     "Mini P.E.K.K.A",
     "Musketeer",
     "Knight",
     "Archers",
+    "Minions",
     "Arrows",
     "Fireball",
 ]

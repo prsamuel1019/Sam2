@@ -52,8 +52,12 @@ class SimEntity:
     is_building: bool
     lifetime: float
     is_kamikaze: bool
-    attack_cd: float = 0.4
+    sight_range: float = 5.5
+    deploy_timer: float = 1.0
+    attack_cd: float = 0.2
     stun_timer: float = 0.0
+    locked_uid: int | None = None
+    locked_tower: str | None = None
 
 
 @dataclass
@@ -94,11 +98,13 @@ class ClashRoyaleSimEnv(gym.Env):
         self,
         player_deck: list[str] | None = None,
         opponent_mode: str = "curriculum",
+        opponent_model: Any | None = None,
         seed: int | None = None,
     ) -> None:
         super().__init__()
         self.player_deck_template = list(player_deck or PLAYER_DEFAULT_DECK)
         self.opponent_mode = opponent_mode
+        self.opponent_model = opponent_model
         self.rng = np.random.default_rng(seed)
 
         self.observation_space = spaces.Dict(
@@ -151,9 +157,12 @@ class ClashRoyaleSimEnv(gym.Env):
         self.enemy_cooldown = float(self.rng.uniform(0.8, 2.0))
 
         if self.opponent_mode == "curriculum":
-            self.active_opp_policy = str(
-                self.rng.choice(["random", "bridge_spam", "heavy_push", "balanced"], p=[0.2, 0.25, 0.25, 0.30])
-            )
+            if self.opponent_model is not None and self.rng.random() < 0.35:
+                self.active_opp_policy = "self_play"
+            else:
+                self.active_opp_policy = str(
+                    self.rng.choice(["random", "bridge_spam", "heavy_push", "balanced"], p=[0.15, 0.25, 0.25, 0.35])
+                )
         else:
             self.active_opp_policy = self.opponent_mode
 
@@ -203,6 +212,15 @@ class ClashRoyaleSimEnv(gym.Env):
             return True
 
         count = card["count"]
+        if card_name == "Hog Rider":
+            sight = 9.5
+        elif card_name in ("Giant", "Royal Giant"):
+            sight = 7.5
+        elif card_name in ("Golem", "Lava Hound"):
+            sight = 7.0
+        else:
+            sight = max(5.8, card["range"] + 1.5)
+
         for i in range(count):
             angle = (2.0 * math.pi * i) / max(count, 1)
             spread = 0.0 if count == 1 else (0.55 if count <= 5 else 0.9)
@@ -228,7 +246,9 @@ class ClashRoyaleSimEnv(gym.Env):
                     is_building=card["card_type"] == "building",
                     lifetime=card["lifetime"],
                     is_kamikaze=card["is_kamikaze"],
-                    attack_cd=0.3,
+                    sight_range=sight,
+                    deploy_timer=1.0,
+                    attack_cd=0.2,
                 )
             )
             self._next_uid += 1
@@ -252,6 +272,64 @@ class ClashRoyaleSimEnv(gym.Env):
             return
 
         if self.active_opp_policy == "noop":
+            return
+
+        if self.active_opp_policy == "self_play" and self.opponent_model is not None:
+            import torch
+
+            # Mirror board vertically & horizontally so enemy sees itself as bottom player
+            unit_snaps = [
+                UnitSnapshot(
+                    team=1 - e.team,
+                    x=(ARENA_W - 1.0) - e.x,
+                    y=(ARENA_H - 1.0) - e.y,
+                    hp=e.hp,
+                    max_hp=e.max_hp,
+                    is_flying=e.is_flying,
+                    is_ranged_or_splash=(e.range > 2.0 or e.splash_radius > 0.0),
+                    targets_buildings=(e.targets == "buildings"),
+                    is_building=e.is_building,
+                )
+                for e in self.entities
+            ]
+            kind_flip = {"left": "right", "right": "left", "king": "king"}
+            tower_snaps = [
+                TowerSnapshot(
+                    team=1 - t.team,
+                    kind=kind_flip[t.kind],
+                    x=(ARENA_W - 1.0) - t.x,
+                    y=(ARENA_H - 1.0) - t.y,
+                    hp=t.hp,
+                    max_hp=t.max_hp,
+                )
+                for t in self.towers
+            ]
+            grid, scal, cm, tm = encode_observation(
+                units=unit_snaps,
+                towers=tower_snaps,
+                player_elixir=self.enemy_elixir,
+                time_remaining=max(0.0, (MATCH_DURATION + (OVERTIME_DURATION if self.in_overtime else 0.0)) - self.match_time),
+                hand_cards=self.enemy_hand,
+                is_double_elixir=(self.match_time >= 120.0 or self.in_overtime),
+                is_overtime=self.in_overtime,
+            )
+            device = next(self.opponent_model.parameters()).device
+            with torch.no_grad():
+                out = self.opponent_model.forward_action_and_value(
+                    torch.from_numpy(grid).unsqueeze(0).to(device),
+                    torch.from_numpy(scal).unsqueeze(0).to(device),
+                    torch.from_numpy(cm).unsqueeze(0).bool().to(device),
+                    torch.from_numpy(tm).unsqueeze(0).bool().to(device),
+                    deterministic=False,
+                )
+            c_act = int(out["card_action"][0])
+            if c_act in (0, 1, 2, 3):
+                t_act = int(out["tile_action"][0])
+                mx, my = t_act % ARENA_W, t_act // ARENA_W
+                real_x = (ARENA_W - 1.0) - float(mx) + 0.5
+                real_y = (ARENA_H - 1.0) - float(my) + 0.5
+                self._play_hand_slot(1, c_act, float(np.clip(real_x, 0.5, ARENA_W - 1.5)), float(np.clip(real_y, 0.5, ARENA_H - 1.5)))
+            self.enemy_cooldown = AGENT_STEP_DT
             return
 
         affordable = [i for i, c in enumerate(self.enemy_hand) if get_card(c)["elixir"] <= self.enemy_elixir + 1e-6]
@@ -388,76 +466,102 @@ class ClashRoyaleSimEnv(gym.Env):
                 remaining_spells.append(sp)
         self.pending_spells = remaining_spells
 
-        # 2. Entities update
+        # 2. Entities update (real Clash Royale deploy delay, sight-range aggro & target locking)
+        entity_by_uid = {ent.uid: ent for ent in self.entities if ent.hp > 0}
+        tower_by_key = {(t.team, t.kind): t for t in self.towers if t.hp > 0}
+
         for e in self.entities:
             if e.hp <= 0:
+                continue
+            if e.deploy_timer > 0:
+                e.deploy_timer = max(0.0, e.deploy_timer - dt)
                 continue
             if e.is_building and e.lifetime > 0:
                 e.hp -= (e.max_hp / e.lifetime) * dt
                 if e.hp <= 0:
                     continue
             if e.stun_timer > 0:
-                e.stun_timer -= dt
+                e.stun_timer = max(0.0, e.stun_timer - dt)
+                e.locked_uid = None
+                e.locked_tower = None
                 continue
             e.attack_cd = max(0.0, e.attack_cd - dt)
 
-            # Find closest valid target (enemy troops within aggro sight=5.5, or nearest enemy tower/building)
-            best_ent: SimEntity | None = None
-            best_ent_d = 999.0
-            if e.targets != "buildings":
+            # Validate existing entity lock
+            locked_ent: SimEntity | None = None
+            if e.locked_uid is not None:
+                cand = entity_by_uid.get(e.locked_uid)
+                if cand is not None and cand.hp > 0:
+                    d_cand = self._dist(e.x, e.y, cand.x, cand.y)
+                    max_chase = (e.range + 0.6) if e.is_building else (e.sight_range + 2.5)
+                    if d_cand <= max_chase:
+                        locked_ent = cand
+                if locked_ent is None:
+                    e.locked_uid = None
+
+            # Validate existing tower lock
+            locked_tw: SimTower | None = None
+            if e.locked_tower is not None:
+                cand_tw = tower_by_key.get((1 - e.team, e.locked_tower))
+                if cand_tw is not None and cand_tw.hp > 0:
+                    locked_tw = cand_tw
+                else:
+                    e.locked_tower = None
+
+            # If not locked onto a tower swing or entity, scan sight_range for enemy units/buildings FIRST
+            if locked_ent is None and locked_tw is None:
+                best_ent: SimEntity | None = None
+                best_ent_d = e.sight_range
                 for other in self.entities:
                     if other.team == e.team or other.hp <= 0:
                         continue
                     if not self._can_target(e.targets, other.is_flying, other.is_building):
                         continue
                     d = self._dist(e.x, e.y, other.x, other.y)
-                    sight = max(5.5, e.range + 1.5)
-                    if d <= sight and d < best_ent_d:
+                    if d <= best_ent_d:
                         best_ent = other
                         best_ent_d = d
-            else:
-                for other in self.entities:
-                    if other.team != e.team and other.hp > 0 and other.is_building:
-                        d = self._dist(e.x, e.y, other.x, other.y)
-                        if d <= 6.5 and d < best_ent_d:
-                            best_ent = other
-                            best_ent_d = d
+                if best_ent is not None:
+                    e.locked_uid = best_ent.uid
+                    locked_ent = best_ent
 
-            best_tw: SimTower | None = None
-            best_tw_d = 999.0
-            for tw in self.towers:
-                if tw.team != e.team and tw.hp > 0:
-                    d = self._dist(e.x, e.y, tw.x, tw.y)
-                    if d < best_tw_d:
-                        best_tw = tw
-                        best_tw_d = d
-
-            # Prefer closest enemy entity if closer than tower, else march toward tower
-            target_is_entity = best_ent is not None and (best_ent_d <= best_tw_d or best_ent_d <= e.range + 1.0)
-            if target_is_entity and best_ent is not None:
-                if best_ent_d <= e.range + 0.35:
+            if locked_ent is not None:
+                d_ent = self._dist(e.x, e.y, locked_ent.x, locked_ent.y)
+                if d_ent <= e.range + 0.35:
                     if e.attack_cd <= 0:
                         if e.splash_radius > 0:
                             for oe in self.entities:
                                 if oe.team != e.team and oe.hp > 0 and self._can_target(e.targets, oe.is_flying, oe.is_building):
-                                    if self._dist(best_ent.x, best_ent.y, oe.x, oe.y) <= e.splash_radius:
+                                    if self._dist(locked_ent.x, locked_ent.y, oe.x, oe.y) <= e.splash_radius:
                                         self._apply_damage_to_entity(oe, e.damage)
                         else:
-                            self._apply_damage_to_entity(best_ent, e.damage)
+                            self._apply_damage_to_entity(locked_ent, e.damage)
                         e.attack_cd = e.hit_speed
                         if e.is_kamikaze:
                             e.hp = 0.0
-                else:
-                    self._move_toward(e, best_ent.x, best_ent.y, dt)
-            elif best_tw is not None:
-                if best_tw_d <= e.range + 1.1:
-                    if e.attack_cd <= 0:
-                        self._apply_damage_to_tower(best_tw, e.damage)
-                        e.attack_cd = e.hit_speed
-                        if e.is_kamikaze:
-                            e.hp = 0.0
-                else:
-                    self._move_toward(e, best_tw.x, best_tw.y, dt)
+                elif not e.is_building and e.speed > 0:
+                    self._move_toward(e, locked_ent.x, locked_ent.y, dt)
+            elif not e.is_building:
+                best_tw = locked_tw
+                if best_tw is None:
+                    best_tw_d = 999.0
+                    for tw in self.towers:
+                        if tw.team != e.team and tw.hp > 0:
+                            d = self._dist(e.x, e.y, tw.x, tw.y)
+                            if d < best_tw_d:
+                                best_tw = tw
+                                best_tw_d = d
+                if best_tw is not None:
+                    d_tw = self._dist(e.x, e.y, best_tw.x, best_tw.y)
+                    if d_tw <= e.range + 1.1:
+                        e.locked_tower = best_tw.kind
+                        if e.attack_cd <= 0:
+                            self._apply_damage_to_tower(best_tw, e.damage)
+                            e.attack_cd = e.hit_speed
+                            if e.is_kamikaze:
+                                e.hp = 0.0
+                    else:
+                        self._move_toward(e, best_tw.x, best_tw.y, dt)
 
         # 3. Towers attack closest enemy in range
         for tw in self.towers:
@@ -495,6 +599,9 @@ class ClashRoyaleSimEnv(gym.Env):
         played_spell = False
         invalid_penalty = 0.0
         played_card = False
+        defensive_bonus = 0.0
+
+        threats_on_half = [e for e in self.entities if e.team == 1 and e.hp > 0 and e.y >= 16.0]
 
         if card_slot in (0, 1, 2, 3):
             cname = self.player_hand[card_slot]
@@ -505,8 +612,15 @@ class ClashRoyaleSimEnv(gym.Env):
 
             is_legal_tile = (card["card_type"] == "spell") or bool(valid_troop[tile_y, tile_x])
             if is_legal_tile and self.player_elixir + 1e-6 >= card["elixir"]:
-                played_card = self._play_hand_slot(0, card_slot, float(tile_x) + 0.5, float(tile_y) + 0.5)
+                dx_pos, dy_pos = float(tile_x) + 0.5, float(tile_y) + 0.5
+                played_card = self._play_hand_slot(0, card_slot, dx_pos, dy_pos)
                 played_spell = card["card_type"] == "spell"
+                if played_card and not played_spell and threats_on_half:
+                    nearest_d = min(self._dist(dx_pos, dy_pos, th.x, th.y) for th in threats_on_half)
+                    if nearest_d <= 6.0:
+                        defensive_bonus = 0.08
+                    elif nearest_d > 9.5:
+                        defensive_bonus = -0.08
             else:
                 invalid_penalty = -0.05
 
@@ -540,7 +654,7 @@ class ClashRoyaleSimEnv(gym.Env):
             reward -= 0.12
         elif played_spell and total_spell_hits >= 2:
             reward += 0.08
-        reward += invalid_penalty + elixir_leak_penalty
+        reward += invalid_penalty + elixir_leak_penalty + defensive_bonus
 
         # Check termination
         p_king_alive = any(t.team == 0 and t.kind == "king" and t.hp > 0 for t in self.towers)

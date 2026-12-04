@@ -1,34 +1,88 @@
-"""ADB input controller to deploy cards on BlueStacks / LDPlayer."""
+"""Plug-and-play input controller for Google Play Games PC (Win32) and BlueStacks/LDPlayer (ADB)."""
 
 from __future__ import annotations
 
+import ctypes
 import subprocess
 import time
+from typing import Any
 
-from src.live.calibration import EmulatorCalibration, slot_to_adb_coords, tile_to_adb_coords
+from src.live.calibration import (
+    EmulatorCalibration,
+    compute_playfield_rect,
+    find_clash_window,
+    slot_to_adb_coords,
+    slot_to_playfield_norm,
+    tile_to_adb_coords,
+    tile_to_playfield_norm,
+)
+
+
+def _ensure_foreground(hwnd: int | None) -> bool:
+    if not hwnd:
+        return True
+    user32 = ctypes.windll.user32
+    kernel32 = ctypes.windll.kernel32
+    if user32.IsIconic(hwnd):
+        return False
+    fg = user32.GetForegroundWindow()
+    if fg == hwnd:
+        return True
+    cur_tid = kernel32.GetCurrentThreadId()
+    fg_tid = user32.GetWindowThreadProcessId(fg, None) if fg else 0
+    attached = False
+    if fg_tid and fg_tid != cur_tid:
+        attached = bool(user32.AttachThreadInput(cur_tid, fg_tid, True))
+    try:
+        user32.BringWindowToTop(hwnd)
+        user32.SetForegroundWindow(hwnd)
+    finally:
+        if attached:
+            user32.AttachThreadInput(cur_tid, fg_tid, False)
+    time.sleep(0.03)
+    return True
+
+
+def _win32_click(screen_x: int, screen_y: int) -> None:
+    user32 = ctypes.windll.user32
+    user32.SetCursorPos(int(screen_x), int(screen_y))
+    time.sleep(0.02)
+    user32.mouse_event(0x0002, 0, 0, 0, 0)  # MOUSEEVENTF_LEFTDOWN
+    time.sleep(0.025)
+    user32.mouse_event(0x0004, 0, 0, 0, 0)  # MOUSEEVENTF_LEFTUP
 
 
 class ADBController:
-    """Sends calibrated card-select + tile-drop taps to Android emulator via ADB."""
+    """Sends calibrated card-select + tile-drop inputs via Win32 clicks (Google Play Games) or ADB."""
 
-    def __init__(self, calib: EmulatorCalibration, dry_run: bool = True, min_action_interval: float = 0.8) -> None:
+    def __init__(
+        self,
+        calib: EmulatorCalibration,
+        dry_run: bool = True,
+        min_action_interval: float = 0.85,
+        input_mode: str = "win32",
+    ) -> None:
         self.calib = calib
         self.dry_run = dry_run
         self.min_action_interval = min_action_interval
+        self.input_mode = input_mode  # "win32" (Google Play Games / any window) or "adb"
         self._last_play_ts = 0.0
 
     def connect(self) -> bool:
-        if self.dry_run:
+        if self.dry_run or self.input_mode == "win32":
             return True
         res = subprocess.run(["adb", "connect", self.calib.adb_serial], capture_output=True, text=True, check=False)
         return res.returncode == 0
 
-    def _tap(self, x: int, y: int) -> None:
-        subprocess.run(
-            ["adb", "-s", self.calib.adb_serial, "shell", "input", "tap", str(x), str(y)],
-            capture_output=True,
-            check=False,
-        )
+    def _playfield_origin(self, win_info: dict[str, Any] | None) -> tuple[int, int, int, int, int | None]:
+        if win_info is not None:
+            left, top, w, h = win_info["left"], win_info["top"], win_info["width"], win_info["height"]
+            hwnd = win_info.get("hwnd")
+        else:
+            left, top, w, h = self.calib.window_rect
+            hwnd = None
+        x0, y0, pw, ph = compute_playfield_rect(w, h)
+        return left + x0, top + y0, pw, ph, hwnd
 
     def play_card(self, card_slot: int, tile_x: int, tile_y: int) -> bool:
         """Select card_slot (0..3) and drop at (tile_x, tile_y). Returns True if executed."""
@@ -38,14 +92,28 @@ class ADBController:
         if now - self._last_play_ts < self.min_action_interval:
             return False
 
-        sx, sy = slot_to_adb_coords(card_slot, self.calib)
-        tx, ty = tile_to_adb_coords(tile_x, tile_y, self.calib)
         self._last_play_ts = now
-
         if self.dry_run:
             return True
 
-        self._tap(sx, sy)
+        if self.input_mode == "win32":
+            # Never hijack cursor while user is manually holding left mouse button
+            if ctypes.windll.user32.GetAsyncKeyState(0x01) & 0x8000:
+                return False
+            win_info = find_clash_window()
+            px0, py0, pw, ph, hwnd = self._playfield_origin(win_info)
+            if not _ensure_foreground(hwnd):
+                return False
+            snx, sny = slot_to_playfield_norm(card_slot, self.calib)
+            tnx, tny = tile_to_playfield_norm(tile_x, tile_y, self.calib)
+            _win32_click(int(round(px0 + snx * pw)), int(round(py0 + sny * ph)))
+            time.sleep(0.06)
+            _win32_click(int(round(px0 + tnx * pw)), int(round(py0 + tny * ph)))
+            return True
+
+        sx, sy = slot_to_adb_coords(card_slot, self.calib)
+        tx, ty = tile_to_adb_coords(tile_x, tile_y, self.calib)
+        subprocess.run(["adb", "-s", self.calib.adb_serial, "shell", "input", "tap", str(sx), str(sy)], capture_output=True, check=False)
         time.sleep(0.06)
-        self._tap(tx, ty)
+        subprocess.run(["adb", "-s", self.calib.adb_serial, "shell", "input", "tap", str(tx), str(ty)], capture_output=True, check=False)
         return True
