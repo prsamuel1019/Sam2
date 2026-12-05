@@ -23,7 +23,7 @@ A compact (**690,183 trainable parameters**, verified via `python -c "from src.m
 * **110-Card Enriched Database (`data/cards_enriched.json`):** Built from Tournament Standard (Level 11) stats enriched with verified `hit_speed`, `speed`, `range`, `unit_count`, `splash_radius`, and crown-tower multipliers.
 * **Hybrid Training Pipeline (`src/train/`):**
   * **Stage 1 — Behavioral Cloning (`train_bc.py`):** Supports real human match recordings (`.jsonl` / `.npz`) or simulator demonstrations.
-  * **Stage 2 — PPO Reinforcement Learning (`train_ppo.py`):** Fast `18×32` Gymnasium simulator (`src/env/cr_sim.py`) supporting `OPPONENT_MODES` (`curriculum`, `self_play`, `bridge_spam`, `heavy_push`, `balanced`, `random`, `noop`) and optional auxiliary BC regularization (`--bc-data --bc-coef`).
+  * **Stage 2 — PPO Reinforcement Learning (`train_ppo.py`):** Fast `18×32` Gymnasium simulator (`src/env/sim/`) supporting `OPPONENT_MODES` (`curriculum`, `self_play`, `bridge_spam`, `heavy_push`, `balanced`, `random`, `noop`) and optional auxiliary BC regularization (`--bc-data --bc-coef`).
 * **Live Clash Royale Bridge (`src/live/`):** Google Play Games PC / BlueStacks / LDPlayer screen capture + OpenCV HP-bar, elixir & grayscale card timeout extractor + Win32/ADB controller (`dry_run` supported).
 * **Live Accessible War Room Dashboard (`src/dashboard/`):** FastAPI + WebSocket UI (`index.html`, `styles.css`, and modular ES modules `main.js`, `state.js`, `a11y.js`, `api.js`, `canvas.js`, `hud.js`, `ws.js`) with portrait Clash Royale arena, live `18×32` placement heatmap, card confidence bars, inference latency, and baseline curves. Requires Python 3.11+.
 
@@ -40,7 +40,7 @@ A compact (**690,183 trainable parameters**, verified via `python -c "from src.m
 
 ### 2. Launch the Live Arena & Heatmap Dashboard
 ```powershell
-.venv\Scripts\python.exe -m uvicorn src.dashboard.app:app --host 127.0.0.1 --port 8000
+.venv\Scripts\python.exe -m uvicorn src.dashboard.app:create_app --factory --host 127.0.0.1 --port 8000
 ```
 Open **`http://127.0.0.1:8000`** in your browser to watch the trained model play live against selectable opponent archetypes, inspect the real-time `18×32` placement heatmap, card selection confidence, inference latency, and view the training & baseline comparison charts.
 
@@ -75,9 +75,12 @@ radon cc src -n C
 xenon --max-absolute B --max-modules A --max-average A src
 pytest tests/ -v --cov=src --cov-branch --cov-report=term-missing --cov-fail-under=95
 
-# Security & parameter-budget checks
+# Security, frontend, & parameter-budget checks
 bandit -r src
 pip-audit -r requirements.lock
+npm run typecheck
+npm run lint
+npm run format:check
 python -O -c "from src.model.policy_net import ClashPolicyNet as M; print(M().count_parameters())"
 
 # Accessibility check (with dashboard running on 127.0.0.1:8000)
