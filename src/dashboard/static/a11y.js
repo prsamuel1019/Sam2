@@ -4,7 +4,7 @@
  * accessible heatmap table, manual tab activation, shortcuts, and modal trap.
  */
 
-import { appState, escapeHtml } from "./state.js";
+import { appState } from "./state.js";
 
 const SUMMARY_INTERVAL_MS = 2000;
 
@@ -58,15 +58,24 @@ export function updateHeatmapTable(heatmap) {
   cells.sort((a, b) => b.val - a.val);
   const top5 = cells.slice(0, 5);
   if (top5.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="3">No active placement probabilities</td></tr>';
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+    td.colSpan = 3;
+    td.textContent = "No active placement probabilities";
+    tr.appendChild(td);
+    tbody.replaceChildren(tr);
     return;
   }
-  tbody.innerHTML = top5
-    .map(
-      (c, idx) =>
-        `<tr><td>${idx + 1}</td><td>(${c.x}, ${c.y})</td><td>${(c.val * 100).toFixed(1)}%</td></tr>`,
-    )
-    .join("");
+  const rows = top5.map((c, idx) => {
+    const tr = document.createElement("tr");
+    [String(idx + 1), `(${c.x}, ${c.y})`, `${(c.val * 100).toFixed(1)}%`].forEach((txt) => {
+      const td = document.createElement("td");
+      td.textContent = txt;
+      tr.appendChild(td);
+    });
+    return tr;
+  });
+  tbody.replaceChildren(...rows);
 }
 
 /**
@@ -133,7 +142,7 @@ export function showConnectionAlert(message) {
   const textEl = document.getElementById("wsAlertText");
   if (!alertEl || !textEl) return;
   if (appState.lastAlertMsg !== message) {
-    textEl.innerHTML = escapeHtml(message);
+    textEl.textContent = message;
     appState.lastAlertMsg = message;
   }
   alertEl.classList.remove("hidden");

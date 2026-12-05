@@ -4,7 +4,7 @@
  */
 
 import { updateArenaSummary, updateHeatmapTable } from "./a11y.js";
-import { appState, escapeHtml } from "./state.js";
+import { appState } from "./state.js";
 
 /**
  * Populate the 8 deck slot <select> controls in #deckGrid.
@@ -13,7 +13,7 @@ import { appState, escapeHtml } from "./state.js";
 export function renderDeckSelects(activeDeck) {
   const grid = document.getElementById("deckGrid");
   if (!grid) return;
-  grid.innerHTML = "";
+  const selects = [];
   for (let i = 0; i < 8; i++) {
     const sel = document.createElement("select");
     sel.id = `deckSlot_${i}`;
@@ -25,8 +25,9 @@ export function renderDeckSelects(activeDeck) {
       if (activeDeck[i] === c.name) opt.selected = true;
       sel.appendChild(opt);
     });
-    grid.appendChild(sel);
+    selects.push(sel);
   }
+  grid.replaceChildren(...selects);
 }
 
 /**
@@ -36,15 +37,28 @@ export function renderDeckSelects(activeDeck) {
 function updateHandDock(frame) {
   const handRow = document.getElementById("handRow");
   if (handRow) {
-    let html = `<div class="next-card"><span>NEXT</span><strong>${escapeHtml(frame.next_card || "-")}</strong></div>`;
+    const nextBox = document.createElement("div");
+    nextBox.className = "next-card";
+    const nextLabel = document.createElement("span");
+    nextLabel.textContent = "NEXT";
+    const nextName = document.createElement("strong");
+    nextName.textContent = String(frame.next_card || "-");
+    nextBox.append(nextLabel, nextName);
+
+    const nodes = [nextBox];
     (frame.hand || []).forEach((/** @type {any} */ card, /** @type {number} */ idx) => {
-      const active = frame.chosen_slot === idx ? "active-play" : "";
-      const unaff = card.affordable ? "" : "unaffordable";
-      html += `<div class="card-slot ${active} ${unaff}">`;
-      html += `<div class="card-cost">${card.cost}</div>`;
-      html += `<div class="card-name">${escapeHtml(card.name)}</div></div>`;
+      const slot = document.createElement("div");
+      slot.className = `card-slot${frame.chosen_slot === idx ? " active-play" : ""}${card.affordable ? "" : " unaffordable"}`;
+      const cost = document.createElement("div");
+      cost.className = "card-cost";
+      cost.textContent = String(card.cost);
+      const name = document.createElement("div");
+      name.className = "card-name";
+      name.textContent = String(card.name);
+      slot.append(cost, name);
+      nodes.push(slot);
     });
-    handRow.innerHTML = html;
+    handRow.replaceChildren(...nodes);
   }
 
   const elix = Number(frame.elixir || 0);
@@ -67,19 +81,32 @@ function updateCardBars(frame) {
   const barsEl = document.getElementById("cardBars");
   if (!barsEl) return;
   const labels = (frame.hand || []).map((/** @type {any} */ c) => c.name).concat(["WAIT"]);
-  barsEl.innerHTML = (frame.card_probs || [])
-    .map((/** @type {number} */ p, /** @type {number} */ idx) => {
-      const pct = Math.round(p * 100);
-      const label = escapeHtml(labels[idx] || `Slot ${idx + 1}`);
-      return (
-        `<div class="bar-row">` +
-        `<div class="bar-label">${label}</div>` +
-        `<div class="bar-track" role="meter" aria-label="${label} confidence" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}">` +
-        `<div class="bar-fill" style="width:${pct}%"></div></div>` +
-        `<div class="bar-pct">${pct}%</div></div>`
-      );
-    })
-    .join("");
+  const rows = (frame.card_probs || []).map((/** @type {number} */ p, /** @type {number} */ idx) => {
+    const pct = Math.round(p * 100);
+    const labelText = String(labels[idx] || `Slot ${idx + 1}`);
+    const row = document.createElement("div");
+    row.className = "bar-row";
+    const lbl = document.createElement("div");
+    lbl.className = "bar-label";
+    lbl.textContent = labelText;
+    const track = document.createElement("div");
+    track.className = "bar-track";
+    track.setAttribute("role", "meter");
+    track.setAttribute("aria-label", `${labelText} confidence`);
+    track.setAttribute("aria-valuemin", "0");
+    track.setAttribute("aria-valuemax", "100");
+    track.setAttribute("aria-valuenow", String(pct));
+    const fill = document.createElement("div");
+    fill.className = "bar-fill";
+    fill.style.width = `${pct}%`;
+    track.appendChild(fill);
+    const pctEl = document.createElement("div");
+    pctEl.className = "bar-pct";
+    pctEl.textContent = `${pct}%`;
+    row.append(lbl, track, pctEl);
+    return row;
+  });
+  barsEl.replaceChildren(...rows);
 }
 
 /**
@@ -89,17 +116,20 @@ function updateCardBars(frame) {
 function updateActionLog(frame) {
   const logEl = document.getElementById("actionLog");
   if (!logEl || !frame.chosen_card || frame.chosen_card === "WAIT") return;
-  const tag =
-    frame.mode === "real"
-      ? frame.executed
-        ? '<span class="tag-live">[LIVE]</span> '
-        : '<span class="tag-dry">[DRY-RUN]</span> '
-      : "";
   const entry = document.createElement("div");
   entry.className = "log-entry";
-  entry.innerHTML = `${tag}<strong>${escapeHtml(frame.chosen_card)}</strong> → (${frame.tile_x}, ${frame.tile_y}) · ${frame.latency_ms} ms`;
+  if (frame.mode === "real") {
+    const tag = document.createElement("span");
+    tag.className = frame.executed ? "tag-live" : "tag-dry";
+    tag.textContent = frame.executed ? "[LIVE] " : "[DRY-RUN] ";
+    entry.appendChild(tag);
+  }
+  const cardEl = document.createElement("strong");
+  cardEl.textContent = String(frame.chosen_card);
+  entry.appendChild(cardEl);
+  entry.appendChild(document.createTextNode(` → (${frame.tile_x}, ${frame.tile_y}) · ${frame.latency_ms} ms`));
   logEl.prepend(entry);
-  while (logEl.children.length > 25) {
+  while (logEl.children.length > 25 && logEl.lastChild) {
     logEl.removeChild(logEl.lastChild);
   }
 }

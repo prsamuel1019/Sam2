@@ -31,6 +31,22 @@ def is_port_open(host: str = "127.0.0.1", port: int = 8000) -> bool:
         return s.connect_ex((host, port)) == 0
 
 
+def _terminate_pid_if_dashboard(pid: int, port: int) -> None:
+    """Inspect a listening pid and terminate only if it is uvicorn src.dashboard.app."""
+    try:
+        proc = psutil.Process(pid)
+        cmdline = " ".join(proc.cmdline())
+        if "uvicorn" not in cmdline or "src.dashboard.app" not in cmdline:
+            logger.error("Refusing to terminate non-dashboard process pid=%d (%s)", pid, cmdline)
+            raise RuntimeError(f"Port {port} is occupied by a non-dashboard process (pid={pid})")
+        proc.terminate()
+    except psutil.AccessDenied as exc:
+        logger.error("Access denied inspecting/terminating pid=%d on port %d: %s", pid, port, exc)
+        raise RuntimeError(f"Access denied terminating pid={pid} on port {port}") from exc
+    except (psutil.NoSuchProcess, OSError):
+        return
+
+
 def _terminate_port_listeners(port: int) -> None:
     """Terminate only confirmed dashboard uvicorn processes listening on port."""
     seen_pids: set[int] = set()
@@ -38,18 +54,7 @@ def _terminate_port_listeners(port: int) -> None:
         if not (conn.laddr and conn.laddr.port == port and conn.pid and conn.pid not in seen_pids):
             continue
         seen_pids.add(conn.pid)
-        try:
-            proc = psutil.Process(conn.pid)
-            cmdline = " ".join(proc.cmdline())
-            if "uvicorn" not in cmdline or "src.dashboard.app" not in cmdline:
-                logger.error("Refusing to terminate non-dashboard process pid=%d (%s)", conn.pid, cmdline)
-                raise RuntimeError(f"Port {port} is occupied by a non-dashboard process (pid={conn.pid})")
-            proc.terminate()
-        except psutil.AccessDenied as exc:
-            logger.error("Access denied inspecting/terminating pid=%d on port %d: %s", conn.pid, port, exc)
-            raise RuntimeError(f"Access denied terminating pid={conn.pid} on port {port}") from exc
-        except (psutil.NoSuchProcess, OSError):
-            continue
+        _terminate_pid_if_dashboard(conn.pid, port)
 
 
 def ensure_dashboard_running(port: int = 8000, force_restart: bool = False) -> PopenProcess | None:

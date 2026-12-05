@@ -5,7 +5,7 @@
 
 import { announceStatus } from "./a11y.js";
 import { renderDeckSelects } from "./hud.js";
-import { appState, escapeHtml, getCsrfToken } from "./state.js";
+import { appState, getCsrfToken } from "./state.js";
 
 /**
  * Fetch JSON with error handling and screen-reader status feedback.
@@ -42,23 +42,49 @@ function appendChartFigure(box, src, captionText, altText) {
 }
 
 /**
- * Render baseline comparison metrics into #baselineTableBox.
- * @param {Record<string, any>} evalData
+ * Build a table cell (<th> or <td>) with optional scope attribute.
+ * @param {"th" | "td"} tag
+ * @param {string} text
+ * @param {string} [scope]
+ * @returns {HTMLTableCellElement}
+ */
+function makeCell(tag, text, scope) {
+  const cell = document.createElement(tag);
+  cell.textContent = text;
+  if (scope) cell.scope = scope;
+  return cell;
+}
+
+/**
+ * Render baseline comparison metrics into #baselineTableBox using safe DOM nodes.
+ * @param {Record<string, any> | Array<Record<string, any>>} evalData
  */
 function renderBaselineTable(evalData) {
   const tableBox = document.getElementById("baselineTableBox");
   if (!tableBox || !evalData) return;
-  let html = "<table><caption>Win Rate and Crown Metrics Across Baselines</caption>";
-  html += '<thead><tr><th scope="col">Agent</th><th scope="col">Win Rate</th>';
-  html += '<th scope="col">Mean Crowns</th><th scope="col">Mean Reward</th></tr></thead><tbody>';
-  Object.entries(evalData).forEach(([name, stats]) => {
-    const wr = ((Number(stats.win_rate) || 0) * 100).toFixed(1);
-    const cr = (Number(stats.mean_crowns) || 0).toFixed(2);
-    const rw = (Number(stats.mean_reward) || 0).toFixed(2);
-    html += `<tr><td>${escapeHtml(name)}</td><td>${wr}%</td><td>${cr}</td><td>${rw}</td></tr>`;
+  const table = document.createElement("table");
+  const cap = document.createElement("caption");
+  cap.textContent = "Win Rate and Crown Metrics Across Baselines";
+  const thead = document.createElement("thead");
+  const headRow = document.createElement("tr");
+  ["Agent", "Win Rate", "Mean Crowns", "Mean Reward"].forEach((col) => {
+    headRow.appendChild(makeCell("th", col, "col"));
   });
-  html += "</tbody></table>";
-  tableBox.innerHTML = html;
+  thead.appendChild(headRow);
+  const tbody = document.createElement("tbody");
+  const rows = Array.isArray(evalData)
+    ? evalData.map((s) => [String(s.name || ""), s])
+    : Object.entries(evalData);
+  rows.forEach(([name, stats]) => {
+    const tr = document.createElement("tr");
+    const wr = ((Number(stats.win_rate) || 0) * 100).toFixed(1);
+    const cr = (Number(stats.avg_player_crowns ?? stats.mean_crowns) || 0).toFixed(2);
+    const rw = (Number(stats.mean_reward) || 0).toFixed(2);
+    [String(name), `${wr}%`, cr, rw].forEach((val) => tr.appendChild(makeCell("td", val)));
+    tbody.appendChild(tr);
+  });
+  table.append(cap, thead, tbody);
+  tableBox.replaceChildren(table);
 }
 
 /**
@@ -77,15 +103,18 @@ export async function loadStatus() {
 
     const box = document.getElementById("chartsBox");
     if (box) {
-      box.innerHTML = "";
-      if (s.charts && s.charts.training_curves) {
+      box.replaceChildren();
+      if (s.has_training_curves || s.charts?.training_curves) {
         appendChartFigure(box, "/api/charts/training_curves", "PPO Win Rate & Loss Curves", "Training curves chart");
       }
-      if (s.charts && s.charts.baseline_comparison) {
+      if (s.has_baseline_chart || s.charts?.baseline_comparison) {
         appendChartFigure(box, "/api/charts/baseline_comparison", "Baseline Win Rate Comparison", "Baseline comparison chart");
       }
     }
-    if (s.baseline_eval) renderBaselineTable(s.baseline_eval);
+    const baseData = s.baselines || s.baseline_eval;
+    if (baseData && (Array.isArray(baseData) ? baseData.length > 0 : Object.keys(baseData).length > 0)) {
+      renderBaselineTable(baseData);
+    }
   } catch (err) {
     announceStatus(`Failed to load dashboard status: ${err instanceof Error ? err.message : String(err)}`);
   }
@@ -103,9 +132,13 @@ export async function loadDeckPicker() {
     renderDeckSelects(data.active_deck || appState.defaultDeck);
     const teachSel = /** @type {HTMLSelectElement | null} */ (document.getElementById("teachCard"));
     if (teachSel) {
-      teachSel.innerHTML = appState.allCards
-        .map((c) => `<option value="${escapeHtml(c.name)}">${escapeHtml(c.name)} (${c.elixir})</option>`)
-        .join("");
+      const opts = appState.allCards.map((c) => {
+        const opt = document.createElement("option");
+        opt.value = c.name;
+        opt.textContent = `${c.name} (${c.elixir})`;
+        return opt;
+      });
+      teachSel.replaceChildren(...opts);
     }
   } catch (err) {
     announceStatus(`Failed to load card list: ${err instanceof Error ? err.message : String(err)}`);

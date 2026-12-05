@@ -10,6 +10,7 @@ import torch
 import torch.nn.functional as F
 from torch.utils.data import DataLoader
 
+from src.dashboard.model_loader import verify_checkpoint_sha256
 from src.model.policy_net import ClashPolicyNet
 from src.train.bc_data import (
     WAIT_ACTION,
@@ -118,6 +119,7 @@ def run_bc(config: BCConfig) -> dict[str, list[float]]:
     train_loader, val_loader, n_train = make_loaders(config.data_path, config.batch_size)
     model = ClashPolicyNet().to(device)
     if config.init_ckpt is not None and config.init_ckpt.exists():
+        verify_checkpoint_sha256(config.init_ckpt)
         ckpt = torch.load(config.init_ckpt, map_location=device, weights_only=True)
         model.load_state_dict(ckpt["model_state_dict"])
 

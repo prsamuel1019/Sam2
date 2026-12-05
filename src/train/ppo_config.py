@@ -9,6 +9,7 @@ from pathlib import Path
 import gymnasium as gym
 import torch
 
+from src.dashboard.model_loader import verify_checkpoint_sha256
 from src.env.cr_sim import ClashRoyaleSimEnv
 from src.env.state_encoder import ARENA_H, ARENA_W, GRID_CHANNELS, NUM_TILES, SCALAR_DIM
 from src.model.policy_net import ClashPolicyNet
@@ -101,6 +102,7 @@ def init_model(config: PPOConfig, device: torch.device) -> ClashPolicyNet:
         config.ckpt_dir / "ppo_epoch_001.pt",
     )
     if config.init_ckpt is not None and config.init_ckpt.exists():
+        verify_checkpoint_sha256(config.init_ckpt)
         ckpt = torch.load(config.init_ckpt, map_location=device, weights_only=True)
         model.load_state_dict(ckpt["model_state_dict"])
     return model
