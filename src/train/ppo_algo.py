@@ -44,20 +44,29 @@ def _record_episode_completions(
                 state.recent_wins.append(1.0 if infos["winner"][env_i] == 0 else 0.0)
 
 
+@dataclass(frozen=True)
+class StepBatch:
+    """Vectorized environment step outputs used for truncation bootstrapping."""
+
+    rewards: npt.NDArray[np.float64]
+    terms: npt.NDArray[np.bool_]
+    truncs: npt.NDArray[np.bool_]
+    final_observation: object | None = None
+
+
 def _bootstrap_truncated_rewards(
     model: ClashPolicyNet,
-    step_out: tuple[npt.NDArray[np.float64], npt.NDArray[np.bool_], npt.NDArray[np.bool_], dict[str, object]],
+    step_out: StepBatch,
     gamma: float,
     device: torch.device,
 ) -> npt.NDArray[np.float64]:
     """Add gamma * V(final_observation) on time-limit truncated non-terminal steps."""
-    rewards, terms, truncs, infos = step_out
-    final_obs = infos.get("final_observation")
+    final_obs = step_out.final_observation
     if final_obs is None or not isinstance(final_obs, (list, tuple, np.ndarray)):
-        return rewards
-    adjusted = rewards.copy()
-    for env_i in range(len(truncs)):
-        if not (truncs[env_i] and not terms[env_i]):
+        return step_out.rewards
+    adjusted = step_out.rewards.copy()
+    for env_i in range(len(step_out.truncs)):
+        if not (step_out.truncs[env_i] and not step_out.terms[env_i]):
             continue
         obs_i = final_obs[env_i]
         if not isinstance(obs_i, dict):
@@ -104,7 +113,8 @@ def collect_rollout(
         truncs: npt.NDArray[np.bool_]
         next_obs, rewards, terms, truncs, infos = envs.step(actions)
         state.obs = next_obs
-        boot_rewards = _bootstrap_truncated_rewards(model, (rewards, terms, truncs, infos), gamma, device)
+        step_batch = StepBatch(rewards, terms, truncs, infos.get("final_observation"))
+        boot_rewards = _bootstrap_truncated_rewards(model, step_batch, gamma, device)
         dones = np.logical_or(terms, truncs)
         buf.reward[step] = torch.from_numpy(boot_rewards).float().to(device)
         state.next_done = torch.from_numpy(dones.astype(np.float32)).to(device)

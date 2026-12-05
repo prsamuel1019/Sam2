@@ -11,14 +11,23 @@ import time
 from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
+from typing import cast
 
 import numpy as np
-import torch
 from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
 
 from src.config import CKPT_DIR, TEMPLATE_DIR, Settings
-from src.dashboard.frames import StepInference, build_real_frame, build_sim_frame, infer_step
-from src.dashboard.model_loader import load_best_model
+from src.dashboard.frames import (
+    MatchOutcome,
+    ModelInfo,
+    StepInference,
+    WindowStatus,
+    build_real_frame,
+    build_sim_frame,
+    infer_step,
+)
+from src.dashboard.model_loader import ModelBundle, load_best_model
+from src.dashboard.schemas import ArenaFrame, WsCommand
 from src.dashboard.security import get_csrf_token, is_allowed_ws_origin
 from src.dashboard.state import DeckStore, get_ws_deck_store
 from src.env.cr_sim import OPPONENT_MODES, ClashRoyaleSimEnv
@@ -27,7 +36,6 @@ from src.live.adb_controller import ADBController
 from src.live.calibration import EmulatorCalibration
 from src.live.screen_capture import ScreenCapture
 from src.live.vision_extractor import VisionStateExtractor
-from src.model.policy_net import ClashPolicyNet
 from src.spec import ARENA_W, WAIT_ACTION
 
 logger = logging.getLogger(__name__)
@@ -53,12 +61,22 @@ class StreamState:
     last_activity: float = 0.0
 
 
+@dataclass(frozen=True)
+class SimStepResult:
+    """Typed worker-thread output for a single simulated HUD step."""
+
+    payload: ArenaFrame
+    next_obs: Observation
+    term: bool
+    trunc: bool
+
+
 def _live_control_allowed() -> bool:
     """Return True only when ALLOW_LIVE_CONTROL=1 is explicitly enabled on the server."""
     return Settings.from_env().allow_live_control
 
 
-async def _handle_autoplay_cmd(ws: WebSocket, cmd: dict[str, object], state: StreamState) -> None:
+async def _handle_autoplay_cmd(ws: WebSocket, cmd: WsCommand, state: StreamState) -> None:
     """Handle set_autoplay command with server kill-switch, CSRF check, and audit log."""
     enabled = bool(cmd.get("enabled", False))
     if enabled and not _live_control_allowed():
@@ -93,7 +111,7 @@ async def _listen_commands(ws: WebSocket, state: StreamState) -> None:
             cmd_times.append(now)
             cmd = json.loads(raw)
             if isinstance(cmd, dict) and cmd.get("action") == "set_autoplay":
-                await _handle_autoplay_cmd(ws, cmd, state)
+                await _handle_autoplay_cmd(ws, cast(WsCommand, cmd), state)
     except (TimeoutError, WebSocketDisconnect, json.JSONDecodeError, ValueError, RuntimeError):
         return
 
@@ -102,15 +120,16 @@ def _step_real_frame(
     cap: ScreenCapture,
     extractor: VisionStateExtractor,
     ctrl: ADBController,
-    model_bundle: tuple[ClashPolicyNet, str, torch.device, int],
+    bundle: ModelBundle,
     auto_play: bool,
-) -> dict[str, object]:
+) -> ArenaFrame:
     """Capture one live frame, run inference, optionally click, and return payload."""
-    model, ckpt_name, device, param_count = model_bundle
     frame_bgr = cap.grab_bgr(crop_playfield=True)
     ctrl.detected_playfield = getattr(cap, "last_playfield_rect", None)
     obs = extractor.frame_to_observation(frame_bgr)
-    inf: StepInference = infer_step(model, device, obs["grid"], obs["scalars"], obs["card_mask"], obs["tile_mask"])
+    inf: StepInference = infer_step(
+        bundle.model, bundle.device, obs["grid"], obs["scalars"], obs["card_mask"], obs["tile_mask"]
+    )
     executed = False
     if inf.card_action != WAIT_ACTION and (cap.last_window_info is not None or ctrl.dry_run):
         executed = ctrl.play_card(inf.card_action, inf.tile_x, inf.tile_y)
@@ -118,24 +137,16 @@ def _step_real_frame(
         extractor.record_played_slot(inf.card_action)
     win_title = cap.last_window_info["title"] if cap.last_window_info else "No Clash Royale window found"
     next_card = extractor.cycle_queue[0] if extractor.cycle_queue else ""
-    return dict(
-        build_real_frame(
-            obs,
-            next_card,
-            inf,
-            (ckpt_name, param_count),
-            (win_title, cap.last_window_info is not None, auto_play, executed),
-        )
+    return build_real_frame(
+        obs,
+        next_card,
+        inf,
+        ModelInfo(bundle.ckpt_name, bundle.param_count),
+        WindowStatus(win_title, cap.last_window_info is not None, auto_play, executed),
     )
 
 
-async def _run_real_stream(
-    ws: WebSocket,
-    model: ClashPolicyNet,
-    ckpt_name: str,
-    device: torch.device,
-    state: StreamState,
-) -> None:
+async def _run_real_stream(ws: WebSocket, bundle: ModelBundle, state: StreamState) -> None:
     """Capture frames from the live game window, run inference, and stream HUD updates."""
     store: DeckStore = get_ws_deck_store(ws)
     template_dir: Path = getattr(ws.app.state, "template_dir", TEMPLATE_DIR)
@@ -143,7 +154,6 @@ async def _run_real_stream(
     cap = ScreenCapture(calib, auto_detect_window=True)
     extractor = VisionStateExtractor(calib, template_dir=template_dir, deck=store.get_deck())
     ctrl = ADBController(calib, dry_run=not state.auto_play, input_mode="win32")
-    bundle = (model, ckpt_name, device, model.count_parameters())
     try:
         while True:
             ctrl.dry_run = not (state.auto_play and _live_control_allowed())
@@ -171,18 +181,13 @@ def _copy_obs(obs: Observation) -> Observation:
     }
 
 
-def _step_sim_frame(
-    env: ClashRoyaleSimEnv,
-    obs: Observation,
-    model_bundle: tuple[ClashPolicyNet, str, torch.device, int],
-) -> tuple[dict[str, object], Observation, bool, bool]:
+def _step_sim_frame(env: ClashRoyaleSimEnv, obs: Observation, bundle: ModelBundle) -> SimStepResult:
     """Run one sim inference + physics step in a worker thread and build HUD frame."""
-    model, ckpt_name, device, param_count = model_bundle
     hand_before = list(env.player_hand)
     next_card = env.player_queue[0] if env.player_queue else ""
     inf = infer_step(
-        model,
-        device,
+        bundle.model,
+        bundle.device,
         np.asarray(obs["grid"], dtype=np.float32),
         np.asarray(obs["scalars"], dtype=np.float32),
         np.asarray(obs["card_mask"], dtype=bool),
@@ -194,31 +199,23 @@ def _step_sim_frame(
         hand_before,
         next_card,
         inf,
-        (ckpt_name, param_count),
-        (int(info["player_crowns"]), int(info["enemy_crowns"]), int(info["winner"])),
+        ModelInfo(bundle.ckpt_name, bundle.param_count),
+        MatchOutcome(int(info["player_crowns"]), int(info["enemy_crowns"]), int(info["winner"])),
     )
-    return dict(payload), _copy_obs(next_obs), term, trunc
+    return SimStepResult(payload=payload, next_obs=_copy_obs(next_obs), term=term, trunc=trunc)
 
 
-async def _run_sim_stream(
-    ws: WebSocket,
-    model: ClashPolicyNet,
-    ckpt_name: str,
-    device: torch.device,
-    opponent: str,
-    delay: float,
-) -> None:
+async def _run_sim_stream(ws: WebSocket, bundle: ModelBundle, opponent: str, delay: float) -> None:
     """Run continuous simulated matches and stream arena frames and heatmaps over WebSocket."""
     store = get_ws_deck_store(ws)
-    opp_model = model if opponent in ("self_play", "curriculum") else None
+    opp_model = bundle.model if opponent in ("self_play", "curriculum") else None
     env = ClashRoyaleSimEnv(player_deck=store.get_deck(), opponent_mode=opponent, opponent_model=opp_model)
     obs, _ = env.reset()
-    bundle = (model, ckpt_name, device, model.count_parameters())
     while True:
-        payload, obs_next, term, trunc = await asyncio.to_thread(_step_sim_frame, env, _copy_obs(obs), bundle)
-        obs = obs_next
-        await ws.send_json(payload)
-        if term or trunc:
+        step_res = await asyncio.to_thread(_step_sim_frame, env, _copy_obs(obs), bundle)
+        obs = step_res.next_obs
+        await ws.send_json(step_res.payload)
+        if step_res.term or step_res.trunc:
             await asyncio.sleep(SIM_RESET_PAUSE)
             obs, _ = env.reset()
         await asyncio.sleep(delay)
@@ -254,17 +251,16 @@ async def battle_stream(
         await ws.accept()
         safe_opponent = _resolve_opponent(opponent)
         ckpt_dir: Path = getattr(ws.app.state, "ckpt_dir", CKPT_DIR)
-        model, ckpt_name = load_best_model(ckpt_dir)
-        device = next(model.parameters()).device
+        bundle = load_best_model(ckpt_dir)
         delay = max(0.05, min(0.6, REAL_TICK_DELAY / max(speed, 0.25)))
         initial_auto = (not dry_run) and _live_control_allowed()
         state = StreamState(auto_play=initial_auto, last_activity=time.monotonic())
         listener_task = asyncio.create_task(_listen_commands(ws, state))
         try:
             if safe_mode in ("real", "bluestacks"):
-                await _run_real_stream(ws, model, ckpt_name, device, state)
+                await _run_real_stream(ws, bundle, state)
             else:
-                await _run_sim_stream(ws, model, ckpt_name, device, safe_opponent, delay)
+                await _run_sim_stream(ws, bundle, safe_opponent, delay)
         except WebSocketDisconnect:
             return
         finally:

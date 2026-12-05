@@ -15,13 +15,14 @@ from src.model.policy_net import ClashPolicyNet
 from src.train.ablation import run_ablation_suite, wilson_ci
 from src.train.ppo_algo import (
     RolloutState,
+    StepBatch,
     _bootstrap_truncated_rewards,
     compute_gae,
     flatten_rollout,
     ppo_update,
 )
 from src.train.ppo_config import PPOConfig, RolloutBuffer
-from src.train.ppo_io import MetricsLogger
+from src.train.ppo_io import MetricsLogger, UpdateStats
 
 
 def test_compute_gae_hand_computed() -> None:
@@ -81,14 +82,14 @@ def test_bootstrap_truncated_rewards_and_resume_logger(tmp_path: Path) -> None:
         },
         None,
     ]
-    adj = _bootstrap_truncated_rewards(model, (rewards, terms, truncs, {"final_observation": final_obs}), 0.9, device)
+    adj = _bootstrap_truncated_rewards(model, StepBatch(rewards, terms, truncs, final_obs), 0.9, device)
     assert adj[0] == pytest.approx(1.0 + 0.9 * 2.0, abs=1e-4)
     assert adj[1] == pytest.approx(1.0, abs=1e-4)
 
     logger = MetricsLogger(tmp_path, resume=False)
-    logger.log_update(1, 128, (0.5, 0.5, 0.1, 0.2, 0.3, 100), 10)
+    logger.log_update(1, 128, UpdateStats(0.5, 0.5, 0.1, 0.2, 0.3, 100), 10)
     logger2 = MetricsLogger(tmp_path, resume=True)
-    logger2.log_update(2, 256, (0.6, 0.6, 0.1, 0.2, 0.3, 110), 10)
+    logger2.log_update(2, 256, UpdateStats(0.6, 0.6, 0.1, 0.2, 0.3, 110), 10)
     lines = (tmp_path / "training_metrics.csv").read_text(encoding="utf-8").strip().splitlines()
     assert len(lines) == 3
 

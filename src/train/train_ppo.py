@@ -5,16 +5,22 @@ from __future__ import annotations
 import argparse
 import logging
 import time
-from dataclasses import fields
 from pathlib import Path
-from typing import Any  # gymnasium SyncVectorEnv reset output boundary
+from typing import cast
 
 import numpy as np
+import numpy.typing as npt
 import torch
 
 from src.train.ppo_algo import RolloutState, collect_rollout, compute_gae, flatten_rollout, ppo_update
 from src.train.ppo_config import ADAM_EPS, PPOConfig, RolloutBuffer, build_envs, init_model, load_bc_tensors, make_env
-from src.train.ppo_io import CheckpointManager, MetricsLogger, save_training_plot
+from src.train.ppo_io import (
+    CheckpointManager,
+    MetricsLogger,
+    TrainingProgress,
+    UpdateStats,
+    save_training_plot,
+)
 
 logger = logging.getLogger(__name__)
 RECENT_WINDOW: int = 40
@@ -40,8 +46,10 @@ def run_ppo(config: PPOConfig) -> Path:
 
     num_updates = max(1, config.total_timesteps // (config.num_envs * config.num_steps))
     buf = RolloutBuffer.allocate(config.num_steps, config.num_envs, device)
-    obs_init: Any
-    obs_init, _ = envs.reset(seed=config.seed)
+    obs_raw = cast(dict[str, npt.NDArray[np.float32]], envs.reset(seed=config.seed)[0])
+    obs_init: dict[str, npt.NDArray[np.float32]] = {
+        str(k): np.asarray(v, dtype=np.float32) for k, v in obs_raw.items()
+    }
     state = RolloutState(
         obs=obs_init,
         next_done=torch.zeros(config.num_envs, dtype=torch.float32, device=device),
@@ -61,23 +69,19 @@ def run_ppo(config: PPOConfig) -> Path:
         mean_ret = float(np.mean(state.recent_returns[-RECENT_WINDOW:])) if state.recent_returns else 0.0
         win_rate = float(np.mean(state.recent_wins[-RECENT_WINDOW:])) if state.recent_wins else 0.0
         sps = int(state.global_step / max(time.time() - start_time, 1e-3))
-        metrics.log_update(update, state.global_step, (mean_ret, win_rate, pg_l, v_l, ent_l, sps), num_updates)
-        ckpts.save(model, update, state.global_step, win_rate, mean_ret, len(state.recent_wins))
+        stats = UpdateStats(mean_ret, win_rate, pg_l, v_l, ent_l, sps)
+        metrics.log_update(update, state.global_step, stats, num_updates)
+        progress = TrainingProgress(update, state.global_step, win_rate, mean_ret, len(state.recent_wins))
+        ckpts.save(model, progress)
 
     envs.close()
     save_training_plot(metrics.csv_path, config.log_dir / "training_curves.png")
     return config.ckpt_dir / "ppo_latest.pt"
 
 
-def train_ppo(config: PPOConfig | None = None, **kwargs: Any) -> Path:
-    """Backward-compatible entry point accepting PPOConfig or keyword hyperparameters."""
-    if config is not None:
-        return run_ppo(config)
-    valid_keys = {f.name for f in fields(PPOConfig)}
-    unknown = set(kwargs) - valid_keys
-    if unknown:
-        raise TypeError(f"Unexpected keyword arguments for train_ppo: {sorted(unknown)}")
-    return run_ppo(PPOConfig(**kwargs))
+def train_ppo(config: PPOConfig | None = None) -> Path:
+    """Public PPO training entry point accepting a typed PPOConfig."""
+    return run_ppo(config or PPOConfig())
 
 
 def main() -> None:  # pragma: no cover

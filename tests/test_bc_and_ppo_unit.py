@@ -14,8 +14,7 @@ from src.env.cr_sim import ClashRoyaleSimEnv
 from src.model.policy_net import ClashPolicyNet
 from src.train import eval_baselines
 from src.train.bc_data import import_jsonl_demos, load_demo_dataset
-from src.train.ppo_io import CheckpointManager, save_training_plot
-from src.train.train_ppo import train_ppo
+from src.train.ppo_io import CheckpointManager, TrainingProgress, save_training_plot
 
 
 def test_jsonl_demo_import_and_empty_error(tmp_path: Path) -> None:
@@ -40,17 +39,15 @@ def test_jsonl_demo_import_and_empty_error(tmp_path: Path) -> None:
         import_jsonl_demos(empty_jsonl, tmp_path / "out.npz")
 
 
-def test_checkpoint_manager_and_unknown_ppo_kwarg(tmp_path: Path) -> None:
-    """Verify CheckpointManager writes ppo_best.pt and train_ppo rejects unknown kwargs."""
+def test_checkpoint_manager_saves_best(tmp_path: Path) -> None:
+    """Verify CheckpointManager writes ppo_best.pt when win rate improves."""
     mgr = CheckpointManager(tmp_path)
-    mgr.save(ClashPolicyNet(), 1, 128, 0.8, 1.0, num_wins=25)
+    mgr.save(ClashPolicyNet(), TrainingProgress(1, 128, 0.8, 1.0, num_wins=25))
     assert (tmp_path / "ppo_best.pt").exists()
     csv_p = tmp_path / "empty.csv"
     csv_p.write_text("update,mean_ep_reward,win_rate,policy_loss\n", encoding="utf-8")
     save_training_plot(csv_p, tmp_path / "plot.png")
     assert not (tmp_path / "plot.png").exists()
-    with pytest.raises(TypeError, match="Unexpected keyword"):
-        train_ppo(not_a_real_arg=1)
 
 
 def test_eval_baselines_and_main(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

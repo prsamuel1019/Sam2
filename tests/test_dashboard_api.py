@@ -117,13 +117,13 @@ def test_capture_template_no_error_leak_and_success(
 
 def test_load_best_model_no_and_with_checkpoint(tmp_path: Path) -> None:
     """Verify load_best_model falls back to blank model and loads priority checkpoints."""
-    blank, blank_name = load_best_model(tmp_path)
-    assert blank_name == "untrained_blank" and blank.training is False
+    blank = load_best_model(tmp_path)
+    assert blank.ckpt_name == "untrained_blank" and blank.model.training is False
 
     net = ClashPolicyNet()
     torch.save({"model_state_dict": net.state_dict()}, tmp_path / "bc_best.pt")
-    loaded, ckpt_name = load_best_model(tmp_path)
-    assert ckpt_name == "bc_best.pt" and loaded.training is False
+    loaded = load_best_model(tmp_path)
+    assert loaded.ckpt_name == "bc_best.pt" and loaded.model.training is False
 
 
 def test_live_unit_meta_labels() -> None:

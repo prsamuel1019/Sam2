@@ -97,3 +97,26 @@ class ArenaFrame(TypedDict, total=False):
     towers: list[TowerFrame]
     crowns: list[int]
     winner: int
+
+
+class BaselineEntry(TypedDict):
+    """Benchmark evaluation summary row serialized in logs/baseline_eval.json."""
+
+    name: str
+    episodes: int
+    win_rate: float
+    wins: int
+    losses: int
+    draws: int
+    mean_reward: float
+    avg_player_crowns: float
+    avg_enemy_crowns: float
+    mean_latency_ms: float
+
+
+class WsCommand(TypedDict, total=False):
+    """Inbound WebSocket JSON control message from dashboard client."""
+
+    action: str
+    enabled: bool
+    csrf_token: str

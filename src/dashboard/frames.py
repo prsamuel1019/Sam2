@@ -44,6 +44,33 @@ class StepInference:
     heatmap: list[list[float]]
 
 
+@dataclass(frozen=True)
+class ModelInfo:
+    """Checkpoint name and parameter count displayed in dashboard KPI cards."""
+
+    ckpt_name: str
+    param_count: int
+
+
+@dataclass(frozen=True)
+class MatchOutcome:
+    """Crown counts and match winner status for simulated HUD frames."""
+
+    player_crowns: int
+    enemy_crowns: int
+    winner: int
+
+
+@dataclass(frozen=True)
+class WindowStatus:
+    """Live emulator/game window detection and auto-play execution telemetry."""
+
+    title: str
+    found: bool
+    auto_play: bool
+    executed: bool
+
+
 def hand_metadata(hand: list[str]) -> list[HandCardMeta]:
     """Build card cost, role, and flying metadata dictionaries for each card in hand."""
     items: list[HandCardMeta] = []
@@ -100,12 +127,12 @@ def build_sim_frame(
     hand_before: list[str],
     next_card: str,
     inf: StepInference,
-    model_info: tuple[str, int],
-    crowns_winner: tuple[int, int, int],
+    model_info: ModelInfo,
+    outcome: MatchOutcome,
 ) -> ArenaFrame:
     """Build a complete ArenaFrame payload from simulator state."""
-    ckpt_name, param_count = model_info
-    p_crowns, e_crowns, winner = crowns_winner
+    ckpt_name, param_count = model_info.ckpt_name, model_info.param_count
+    p_crowns, e_crowns, winner = outcome.player_crowns, outcome.enemy_crowns, outcome.winner
     total_dur = MATCH_DURATION + (OVERTIME_DURATION if env.in_overtime else 0.0)
     uid_pos = {e.uid: (round(e.x, 2), round(e.y, 2)) for e in env.entities}
     units: list[UnitFrame] = [
@@ -179,8 +206,8 @@ def build_real_frame(
     obs: VisionObservation,
     next_card: str,
     inf: StepInference,
-    model_info: tuple[str, int],
-    window_status: tuple[str, bool, bool, bool],
+    model_info: ModelInfo,
+    window_status: WindowStatus,
 ) -> ArenaFrame:
     """Build a complete ArenaFrame payload from live OpenCV vision state."""
     hand = list(obs["hand"])
@@ -188,8 +215,13 @@ def build_real_frame(
     elixir_val = float(obs["elixir"])
     units_snaps = obs["units"]
     tower_snaps = obs["towers"]
-    ckpt_name, param_count = model_info
-    win_title, window_found, auto_play, executed = window_status
+    ckpt_name, param_count = model_info.ckpt_name, model_info.param_count
+    win_title, window_found, auto_play, executed = (
+        window_status.title,
+        window_status.found,
+        window_status.auto_play,
+        window_status.executed,
+    )
     units: list[UnitFrame] = [
         {
             "team": u.team,

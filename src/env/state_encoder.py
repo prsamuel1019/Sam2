@@ -7,10 +7,11 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from src.env.cards import CARD_FEATURE_DIM, card_feature_vector, get_card
+from src.env.cards import card_feature_vector, get_card
 from src.spec import (
     ARENA_H,
     ARENA_W,
+    CARD_FEATURE_DIM,
     GRID_CHANNELS,
     HAND_SIZE,
     NUM_TILES,

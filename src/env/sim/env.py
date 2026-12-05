@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Any, cast  # gymnasium.Env.step info return boundary
+from typing import Any, NamedTuple  # gymnasium.Env.step/reset return boundary
 
 import gymnasium as gym
 import numpy as np
-from gymnasium import spaces
 
 from src.env.cards import OPPONENT_DECK_POOL, PLAYER_DEFAULT_DECK, get_card
 from src.env.sim import combat, elixir, opponents, rewards, spawning, spells
@@ -30,6 +29,7 @@ from src.env.sim.constants import (
     OpponentModelProtocol,
 )
 from src.env.sim.entities import PendingSpell, SimEntity, SimTower, build_initial_towers
+from src.env.sim.spaces import build_observation_space
 from src.env.state_encoder import (
     ObservationInput,
     TowerSnapshot,
@@ -37,7 +37,16 @@ from src.env.state_encoder import (
     build_valid_troop_mask,
     encode_observation,
 )
-from src.spec import ARENA_H, ARENA_W, GRID_CHANNELS, NUM_CARD_ACTIONS, NUM_TILES, SCALAR_DIM
+from src.spec import ARENA_W, NUM_CARD_ACTIONS, NUM_TILES
+
+
+class ActionResult(NamedTuple):
+    """Result of applying one player card action before physics ticks."""
+
+    played_card: bool
+    played_spell: bool
+    invalid_penalty: float
+    def_bonus: float
 
 
 class ClashRoyaleSimEnv(gym.Env[Observation, np.ndarray | tuple[int, int]]):
@@ -61,18 +70,9 @@ class ClashRoyaleSimEnv(gym.Env[Observation, np.ndarray | tuple[int, int]]):
         self.opponent_model = opponent_model
         self.rng = np.random.default_rng(seed)
 
-        self.observation_space = cast(
-            spaces.Space[Observation],
-            # cast: spaces.Dict lacks the Observation type parameter in Gymnasium stubs.
-            spaces.Dict(
-                {
-                    "grid": spaces.Box(low=-1.0, high=5.0, shape=(GRID_CHANNELS, ARENA_H, ARENA_W), dtype=np.float32),
-                    "scalars": spaces.Box(low=-2.0, high=2.0, shape=(SCALAR_DIM,), dtype=np.float32),
-                    "card_mask": spaces.MultiBinary(NUM_CARD_ACTIONS),
-                    "tile_mask": spaces.MultiBinary((NUM_CARD_ACTIONS, NUM_TILES)),
-                }
-            ),
-        )
+        self.observation_space = build_observation_space()
+        from gymnasium import spaces
+
         self.action_space = spaces.MultiDiscrete([NUM_CARD_ACTIONS, NUM_TILES])
 
         self._next_uid = 1
@@ -183,15 +183,15 @@ class ClashRoyaleSimEnv(gym.Env[Observation, np.ndarray | tuple[int, int]]):
         """Return True if enemy princess tower of kind is still standing."""
         return any(tower.team == 1 and tower.kind == kind and tower.hp > 0 for tower in self.towers)
 
-    def _apply_player_action(self, card_slot: int, tile_x: int, tile_y: int) -> tuple[bool, bool, float, float]:
-        """Attempt player card drop; returns (played_card, played_spell, invalid_penalty, def_bonus)."""
+    def _apply_player_action(self, card_slot: int, tile_x: int, tile_y: int) -> ActionResult:
+        """Attempt player card drop and return typed ActionResult."""
         if card_slot not in (0, 1, 2, 3):
-            return False, False, 0.0, 0.0
+            return ActionResult(False, False, 0.0, 0.0)
         card = get_card(self.player_hand[card_slot])
         valid_mask = build_valid_troop_mask(self._tower_alive("left"), self._tower_alive("right"))
         is_legal = (card["card_type"] == "spell") or bool(valid_mask[tile_y, tile_x])
         if not (is_legal and elixir.can_afford(self.player_elixir, float(card["elixir"]))):
-            return False, False, DEFAULT_REWARD_CFG.invalid_action_penalty, 0.0
+            return ActionResult(False, False, DEFAULT_REWARD_CFG.invalid_action_penalty, 0.0)
 
         dx_pos, dy_pos = float(tile_x) + TILE_CENTER_OFFSET, float(tile_y) + TILE_CENTER_OFFSET
         played_card = self._play_hand_slot(0, card_slot, dx_pos, dy_pos)
@@ -199,7 +199,7 @@ class ClashRoyaleSimEnv(gym.Env[Observation, np.ndarray | tuple[int, int]]):
         def_bonus = (
             rewards.defense_proximity_bonus(self.entities, dx_pos, dy_pos) if played_card and not played_spell else 0.0
         )
-        return played_card, played_spell, 0.0, def_bonus
+        return ActionResult(played_card, played_spell, 0.0, def_bonus)
 
     def _advance_ticks(self) -> float:
         """Advance opponent and physics sub-ticks for one agent decision interval."""

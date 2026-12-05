@@ -99,15 +99,19 @@ def test_golden_ppo_first_update_cpu(monkeypatch: pytest.MonkeyPatch, tmp_path: 
     """Verify first PPO update metrics on CPU match golden master within 1e-4."""
     expected = json.loads((GOLDEN_DIR / "ppo_smoke.json").read_text(encoding="utf-8"))
     monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    from src.train.ppo_config import PPOConfig
+
     train_ppo(
-        total_timesteps=512,
-        num_envs=2,
-        num_steps=64,
-        minibatch_size=64,
-        update_epochs=2,
-        ckpt_dir=tmp_path / "ckpts",
-        log_dir=tmp_path / "logs",
-        seed=0,
+        PPOConfig(
+            total_timesteps=512,
+            num_envs=2,
+            num_steps=64,
+            minibatch_size=64,
+            update_epochs=2,
+            ckpt_dir=tmp_path / "ckpts",
+            log_dir=tmp_path / "logs",
+            seed=0,
+        )
     )
     rows = list(csv.DictReader((tmp_path / "logs" / "training_metrics.csv").open(encoding="utf-8")))
     for col in ("mean_ep_reward", "win_rate", "policy_loss", "value_loss", "entropy"):

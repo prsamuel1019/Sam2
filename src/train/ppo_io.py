@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import logging
+from dataclasses import dataclass
 from pathlib import Path
 
 import matplotlib
@@ -57,6 +58,29 @@ def save_training_plot(csv_path: Path, plot_path: Path) -> None:
     plt.close(fig)
 
 
+@dataclass(frozen=True)
+class UpdateStats:
+    """Per-update scalar metrics logged to CSV and TensorBoard/plots."""
+
+    mean_ret: float
+    win_rate: float
+    pg_loss: float
+    v_loss: float
+    ent_loss: float
+    sps: int
+
+
+@dataclass(frozen=True)
+class TrainingProgress:
+    """Checkpoint metadata describing current PPO training progress."""
+
+    update: int
+    global_step: int
+    win_rate: float
+    mean_ret: float
+    num_wins: int
+
+
 class MetricsLogger:
     """Handles CSV metric rows and periodic training curve exports."""
 
@@ -75,22 +99,21 @@ class MetricsLogger:
         self,
         update: int,
         global_step: int,
-        stats: tuple[float, float, float, float, float, int],
+        stats: UpdateStats,
         num_updates: int,
     ) -> None:
         """Append one PPO update row and periodically refresh training curves."""
-        mean_ret, win_rate, pg_loss, v_loss, ent_loss, sps = stats
         with self.csv_path.open("a", encoding="utf-8", newline="") as f:
             csv.writer(f).writerow(
                 [
                     update,
                     global_step,
-                    f"{mean_ret:.3f}",
-                    f"{win_rate:.3f}",
-                    f"{pg_loss:.4f}",
-                    f"{v_loss:.4f}",
-                    f"{ent_loss:.4f}",
-                    sps,
+                    f"{stats.mean_ret:.3f}",
+                    f"{stats.win_rate:.3f}",
+                    f"{stats.pg_loss:.4f}",
+                    f"{stats.v_loss:.4f}",
+                    f"{stats.ent_loss:.4f}",
+                    stats.sps,
                 ]
             )
         if update == 1 or update % max(1, num_updates // 10) == 0 or update == num_updates:
@@ -99,10 +122,10 @@ class MetricsLogger:
                 update,
                 num_updates,
                 f"{global_step:,}",
-                sps,
-                win_rate,
-                mean_ret,
-                pg_loss,
+                stats.sps,
+                stats.win_rate,
+                stats.mean_ret,
+                stats.pg_loss,
             )
             save_training_plot(self.csv_path, self.log_dir / "training_curves.png")
 
@@ -116,25 +139,17 @@ class CheckpointManager:
         self.ckpt_dir.mkdir(parents=True, exist_ok=True)
         self.best_win_rate = -1.0
 
-    def save(
-        self,
-        model: ClashPolicyNet,
-        update: int,
-        global_step: int,
-        win_rate: float,
-        mean_ret: float,
-        num_wins: int,
-    ) -> None:
+    def save(self, model: ClashPolicyNet, progress: TrainingProgress) -> None:
         """Save latest checkpoint and update best checkpoint when win rate improves."""
         payload = {
             "model_state_dict": model.state_dict(),
             "param_count": model.count_parameters(),
-            "update": update,
-            "timesteps": global_step,
-            "win_rate": win_rate,
-            "mean_ep_reward": mean_ret,
+            "update": progress.update,
+            "timesteps": progress.global_step,
+            "win_rate": progress.win_rate,
+            "mean_ep_reward": progress.mean_ret,
         }
         torch.save(payload, self.ckpt_dir / "ppo_latest.pt")
-        if win_rate >= self.best_win_rate and num_wins >= MIN_WINRATE_EPISODES:
-            self.best_win_rate = win_rate
+        if progress.win_rate >= self.best_win_rate and progress.num_wins >= MIN_WINRATE_EPISODES:
+            self.best_win_rate = progress.win_rate
             torch.save(payload, self.ckpt_dir / "ppo_best.pt")

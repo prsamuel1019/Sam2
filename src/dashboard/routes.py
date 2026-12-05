@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
 from src.dashboard.model_loader import load_best_model
-from src.dashboard.schemas import CaptureTemplateRequest, DeckUpdateRequest
+from src.dashboard.schemas import BaselineEntry, CaptureTemplateRequest, DeckUpdateRequest
 from src.dashboard.security import get_csrf_token
 from src.dashboard.state import DeckStore, get_deck_store
 from src.env.cards import CARD_DB, PLAYER_DEFAULT_DECK
@@ -27,7 +27,7 @@ DeckStoreDep = Annotated[DeckStore, Depends(get_deck_store)]
 ALLOWED_CHART_NAMES: frozenset[str] = frozenset({"training_curves", "baseline_comparison"})
 
 
-def _load_baselines(eval_path: Path) -> list[dict[str, object]]:
+def _load_baselines(eval_path: Path) -> list[BaselineEntry]:
     """Read baseline_eval.json safely, returning [] on missing or malformed JSON."""
     if not eval_path.exists():
         return []
@@ -68,13 +68,13 @@ def status(request: Request, store: DeckStoreDep) -> JSONResponse:
     """Return active checkpoint, parameter count, device info, and benchmark summaries."""
     ckpt_dir: Path = request.app.state.ckpt_dir
     logs_dir: Path = request.app.state.logs_dir
-    model, ckpt_name = load_best_model(ckpt_dir)
+    bundle = load_best_model(ckpt_dir)
     baselines = _load_baselines(logs_dir / "baseline_eval.json")
     win_info = find_clash_window()
     return JSONResponse(
         {
-            "checkpoint": ckpt_name,
-            "param_count": model.count_parameters(),
+            "checkpoint": bundle.ckpt_name,
+            "param_count": bundle.param_count,
             "device": "gpu" if torch.cuda.is_available() else "cpu",
             "has_training_curves": (logs_dir / "training_curves.png").exists(),
             "has_baseline_chart": (logs_dir / "baseline_comparison.png").exists(),
@@ -88,13 +88,10 @@ def status(request: Request, store: DeckStoreDep) -> JSONResponse:
 @router.get("/api/cards")
 def list_cards(store: DeckStoreDep) -> JSONResponse:
     """Return all 110 enriched Clash Royale cards and the active/default 8-card deck."""
-    cards = sorted(
-        [
-            {"name": c["name"], "elixir": int(c["elixir"]), "role": c["role"], "card_type": c["card_type"]}
-            for c in CARD_DB.values()
-        ],
-        key=lambda x: (int(x["elixir"]), str(x["name"])),
-    )
+    cards = [
+        {"name": c["name"], "elixir": int(c["elixir"]), "role": c["role"], "card_type": c["card_type"]}
+        for c in sorted(CARD_DB.values(), key=lambda c: (c["elixir"], c["name"]))
+    ]
     return JSONResponse(
         {"count": len(cards), "cards": cards, "default_deck": PLAYER_DEFAULT_DECK, "active_deck": store.get_deck()}
     )

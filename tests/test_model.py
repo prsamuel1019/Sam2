@@ -69,18 +69,22 @@ def test_bc_and_ppo_smoke(tmp_path: Path) -> None:
     train_behavioral_cloning(data_path=demo_path, out_ckpt=bc_ckpt, epochs=2, batch_size=32)
     assert bc_ckpt.exists()
 
+    from src.train.ppo_config import PPOConfig
+
     ppo_ckpt = train_ppo(
-        total_timesteps=512,
-        num_envs=2,
-        num_steps=64,
-        minibatch_size=64,
-        update_epochs=2,
-        init_ckpt=bc_ckpt,
-        bc_data=demo_path,
-        bc_coef=0.1,
-        ckpt_dir=tmp_path / "ckpts",
-        log_dir=tmp_path / "logs",
-        seed=11,
+        PPOConfig(
+            total_timesteps=512,
+            num_envs=2,
+            num_steps=64,
+            minibatch_size=64,
+            update_epochs=2,
+            init_ckpt=bc_ckpt,
+            bc_data=demo_path,
+            bc_coef=0.1,
+            ckpt_dir=tmp_path / "ckpts",
+            log_dir=tmp_path / "logs",
+            seed=11,
+        )
     )
     assert ppo_ckpt.exists()
     assert (tmp_path / "logs" / "training_metrics.csv").exists()

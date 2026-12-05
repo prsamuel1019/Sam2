@@ -5,8 +5,9 @@ from __future__ import annotations
 import csv
 import json
 import logging
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TypedDict
 
 from src.config import CARD_MECHANICS_PATH, ENRICHED_CARDS_PATH, RAW_CARDS_CSV_PATH
 
@@ -16,11 +17,80 @@ SPEED_MEDIUM = 1.50
 FALLBACK_LEVELS: tuple[int, ...] = (9, 10, 12, 13, 14, 6, 3, 1)
 
 
+class CardMechanics(TypedDict, total=False):
+    """Schema for per-card combat mechanics loaded from data/card_mechanics.json."""
+
+    card_type: str
+    count: int
+    hit_speed: float
+    speed: float
+    range: float
+    is_flying: bool
+    targets: str
+    splash_radius: float
+    stun_duration: float
+    lifetime: float
+    tower_mult: float
+    anywhere_deploy: bool
+    is_kamikaze: bool
+    role: str
+    id: int
+    key: str
+    name: str
+    elixir: int
+    hp: float
+    dmg: float
+
+
+class CardEntry(TypedDict):
+    """Canonical enriched card statistics dictionary emitted to cards_enriched.json."""
+
+    id: int
+    key: str
+    name: str
+    elixir: int
+    hp_per_unit: float
+    total_hp: float
+    damage_per_unit: float
+    total_damage: float
+    dps_per_unit: float
+    total_dps: float
+    count: int
+    card_type: str
+    hit_speed: float
+    speed: float
+    range: float
+    is_flying: bool
+    targets: str
+    splash_radius: float
+    stun_duration: float
+    lifetime: float
+    tower_mult: float
+    anywhere_deploy: bool
+    is_kamikaze: bool
+    role: str
+
+
+@dataclass(frozen=True)
+class BaseStats:
+    """Intermediate parsed card attributes prior to mechanics enrichment."""
+
+    card_id: int
+    key: str
+    name: str
+    elixir: int
+    hp: float
+    per_unit_dmg: float
+    total_dmg: float
+
+
 def _load_mechanics_config(
     config_path: Path = CARD_MECHANICS_PATH,
-) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
+) -> tuple[dict[str, CardMechanics], list[CardMechanics]]:
     """Load enriched card mechanics and supplemental cards from JSON."""
     payload = json.loads(config_path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict) or "card_mechanics" not in payload or "supplemental_cards" not in payload:
+        raise ValueError(f"Invalid card_mechanics JSON structure in {config_path}")
     return dict(payload["card_mechanics"]), list(payload["supplemental_cards"])
 
 
@@ -52,7 +122,7 @@ def _resolve_level_stats(row: dict[str, str]) -> tuple[float, float]:
     return 0.0, 0.0
 
 
-def _fallback_mechanics(hp: float) -> dict[str, Any]:
+def _fallback_mechanics(hp: float) -> CardMechanics:
     """Return sensible fallback mechanics for cards omitted from CARD_MECHANICS."""
     is_troop = hp > 0
     return {
@@ -69,24 +139,20 @@ def _fallback_mechanics(hp: float) -> dict[str, Any]:
     }
 
 
-def _build_card_entry(
-    base: tuple[int, str, str, int, float, float, float],
-    mech: dict[str, Any],
-) -> dict[str, Any]:
+def _build_card_entry(base: BaseStats, mech: CardMechanics) -> CardEntry:
     """Assemble the canonical enriched card schema dictionary."""
-    card_id, key, name, elixir, hp, per_unit_dmg, total_dmg = base
     count = max(1, int(mech["count"]))
     hit_speed = float(mech["hit_speed"])
-    dps = round(per_unit_dmg / hit_speed, 1) if hit_speed > 0 else 0.0
+    dps = round(base.per_unit_dmg / hit_speed, 1) if hit_speed > 0 else 0.0
     return {
-        "id": card_id,
-        "key": key,
-        "name": name,
-        "elixir": elixir,
-        "hp_per_unit": round(hp, 1),
-        "total_hp": round(hp * count, 1),
-        "damage_per_unit": round(per_unit_dmg, 1),
-        "total_damage": round(total_dmg, 1),
+        "id": base.card_id,
+        "key": base.key,
+        "name": base.name,
+        "elixir": base.elixir,
+        "hp_per_unit": round(base.hp, 1),
+        "total_hp": round(base.hp * count, 1),
+        "damage_per_unit": round(base.per_unit_dmg, 1),
+        "total_damage": round(base.total_dmg, 1),
         "dps_per_unit": dps,
         "total_dps": round(dps * count, 1),
         "count": count,
@@ -106,16 +172,14 @@ def _build_card_entry(
     }
 
 
-def enrich_card(row: dict[str, str], name: str, elixir: int) -> dict[str, Any]:
+def enrich_card(row: dict[str, str], name: str, elixir: int) -> CardEntry:
     """Combine raw CSV stats with verified combat mechanics for one card."""
     hp, dmg = _resolve_level_stats(row)
     mech = CARD_MECHANICS.get(name) or _fallback_mechanics(hp)
     count = max(1, int(mech["count"]))
     per_unit_dmg = round(dmg / count, 1) if mech["card_type"] != "spell" else round(dmg, 1)
-    return _build_card_entry(
-        (int(row["idx"]), row["key"].strip(), name, elixir, hp, per_unit_dmg, dmg),
-        mech,
-    )
+    base = BaseStats(int(row["idx"]), row["key"].strip(), name, elixir, hp, per_unit_dmg, dmg)
+    return _build_card_entry(base, mech)
 
 
 def load_raw(csv_path: Path) -> list[dict[str, str]]:
@@ -124,7 +188,7 @@ def load_raw(csv_path: Path) -> list[dict[str, str]]:
         return list(csv.DictReader(f))
 
 
-def apply_supplemental(cards: dict[str, dict[str, Any]]) -> None:
+def apply_supplemental(cards: dict[str, CardEntry]) -> None:
     """Insert supplemental Clash Royale cards missing from the base CSV."""
     for sc in SUPPLEMENTAL_CARDS:
         name = str(sc["name"])
@@ -132,21 +196,19 @@ def apply_supplemental(cards: dict[str, dict[str, Any]]) -> None:
             continue
         count = max(1, int(sc["count"]))
         dmg = float(sc["dmg"])
-        cards[name] = _build_card_entry(
-            (int(sc["id"]), str(sc["key"]), name, int(sc["elixir"]), float(sc["hp"]), dmg, dmg * count),
-            sc,
-        )
+        base = BaseStats(int(sc["id"]), str(sc["key"]), name, int(sc["elixir"]), float(sc["hp"]), dmg, dmg * count)
+        cards[name] = _build_card_entry(base, sc)
 
 
-def write_db(cards: dict[str, dict[str, Any]], out_path: Path) -> None:
+def write_db(cards: dict[str, CardEntry], out_path: Path) -> None:
     """Serialize enriched card database dictionary to JSON."""
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(cards, indent=2), encoding="utf-8")
 
 
-def build_enriched_database(csv_path: Path, out_path: Path) -> dict[str, dict[str, Any]]:
+def build_enriched_database(csv_path: Path, out_path: Path) -> dict[str, CardEntry]:
     """Parse raw Clash Royale CSV stats and emit enriched JSON card mechanics."""
-    cards: dict[str, dict[str, Any]] = {}
+    cards: dict[str, CardEntry] = {}
     for row in load_raw(csv_path):
         name = (row.get("name") or "").strip()
         elixir = int(_safe_float(row.get("elixir")))
