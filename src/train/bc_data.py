@@ -5,13 +5,13 @@ from __future__ import annotations
 import json
 import logging
 from dataclasses import dataclass
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 import torch
 from torch.utils.data import DataLoader, TensorDataset
 
-from src.env.cr_sim import ClashRoyaleSimEnv
+from src.env.sim import ClashRoyaleSimEnv
 from src.env.state_encoder import (
     ObservationInput,
     TowerSnapshot,
@@ -20,6 +20,9 @@ from src.env.state_encoder import (
 )
 from src.spec import ARENA_H, ARENA_W, WAIT_ACTION
 from src.train.heuristics import scripted_tactical_action
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 logger = logging.getLogger(__name__)
 WAIT_KEEP_PROB: float = 0.25

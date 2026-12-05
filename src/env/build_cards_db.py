@@ -6,10 +6,12 @@ import csv
 import json
 import logging
 from dataclasses import dataclass
-from pathlib import Path
-from typing import TypedDict
+from typing import TYPE_CHECKING, TypedDict
 
 from src.config import CARD_MECHANICS_PATH, ENRICHED_CARDS_PATH, RAW_CARDS_CSV_PATH
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
@@ -219,7 +221,13 @@ def build_enriched_database(csv_path: Path, out_path: Path) -> dict[str, CardEnt
     return cards
 
 
-if __name__ == "__main__":  # pragma: no cover
+def main() -> int:
+    """CLI entry point to rebuild data/cards_enriched.json from the raw CSV."""
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     db = build_enriched_database(RAW_CARDS_CSV_PATH, ENRICHED_CARDS_PATH)
     logger.info("Built enriched database with %d cards -> %s", len(db), ENRICHED_CARDS_PATH)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

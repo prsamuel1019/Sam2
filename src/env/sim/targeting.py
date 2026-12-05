@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -22,7 +23,9 @@ from src.env.sim.constants import (
     RIVER_SOUTH_Y,
     TROOP_CHASE_PAD,
 )
-from src.env.sim.entities import SimEntity, SimTower
+
+if TYPE_CHECKING:
+    from src.env.sim.entities import SimEntity, SimTower
 
 
 def can_target(attacker_targets: str, target_is_flying: bool, target_is_building: bool) -> bool:

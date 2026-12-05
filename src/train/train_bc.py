@@ -5,10 +5,10 @@ from __future__ import annotations
 import argparse
 import logging
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import torch
 import torch.nn.functional as F
-from torch.utils.data import DataLoader
 
 from src.dashboard.model_loader import verify_checkpoint_sha256
 from src.model.policy_net import ClashPolicyNet
@@ -20,6 +20,11 @@ from src.train.bc_data import (
     load_demo_dataset,
     make_loaders,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from torch.utils.data import DataLoader
 
 logger = logging.getLogger(__name__)
 WEIGHT_DECAY: float = 1e-4
@@ -152,22 +157,26 @@ def train_behavioral_cloning(config: BCConfig) -> dict[str, list[float]]:
     return run_bc(config)
 
 
-def main() -> None:  # pragma: no cover
+def build_parser() -> argparse.ArgumentParser:
+    """Build argument parser for behavioral cloning CLI with BCConfig defaults."""
+    defaults = BCConfig(data_path=Path("data/demos.npz"), out_ckpt=Path("checkpoints/bc_best.pt"))
+    parser = argparse.ArgumentParser(description="Train from-scratch Clash Royale policy via Behavioral Cloning")
+    parser.add_argument("--data", type=Path, default=defaults.data_path)
+    parser.add_argument("--generate-sim-demos", type=int, default=0, help="If >0, generate N simulated expert episodes")
+    parser.add_argument("--out-ckpt", type=Path, default=defaults.out_ckpt)
+    parser.add_argument("--init-ckpt", type=Path, default=defaults.init_ckpt)
+    parser.add_argument("--epochs", type=int, default=defaults.epochs)
+    parser.add_argument("--batch-size", type=int, default=defaults.batch_size)
+    parser.add_argument("--lr", type=float, default=defaults.lr)
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
     """CLI entry point for generating simulator demos and training BC."""
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    parser = argparse.ArgumentParser(description="Train from-scratch Clash Royale policy via Behavioral Cloning")
-    parser.add_argument("--data", type=Path, default=Path("data/demos.npz"))
-    parser.add_argument("--generate-sim-demos", type=int, default=0, help="If >0, generate N simulated expert episodes")
-    parser.add_argument("--out-ckpt", type=Path, default=Path("checkpoints/bc_best.pt"))
-    parser.add_argument("--init-ckpt", type=Path, default=None)
-    parser.add_argument("--epochs", type=int, default=20)
-    parser.add_argument("--batch-size", type=int, default=128)
-    parser.add_argument("--lr", type=float, default=3e-4)
-    args = parser.parse_args()
-
+    args = build_parser().parse_args(list(argv) if argv is not None else None)
     if args.generate_sim_demos > 0:
         generate_sim_demos(args.generate_sim_demos, args.data)
-
     run_bc(
         BCConfig(
             data_path=args.data,
@@ -178,7 +187,8 @@ def main() -> None:  # pragma: no cover
             init_ckpt=args.init_ckpt,
         )
     )
+    return 0
 
 
-if __name__ == "__main__":  # pragma: no cover
-    main()
+if __name__ == "__main__":
+    raise SystemExit(main())

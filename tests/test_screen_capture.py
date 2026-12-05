@@ -15,7 +15,10 @@ from src.live.calibration import EmulatorCalibration, compute_playfield_rect
 def test_compute_playfield_widescreen_crop() -> None:
     """Verify 1920x1080 widescreen auto-crops to centered 9:16 playfield."""
     x0, y0, pw, ph = compute_playfield_rect(1920, 1080)
-    assert y0 == 0 and ph == 1080 and 605 <= pw <= 610 and x0 > 600
+    assert y0 == 0
+    assert ph == 1080
+    assert 605 <= pw <= 610
+    assert x0 > 600
 
 
 def test_adb_screencap_branches(monkeypatch: pytest.MonkeyPatch) -> None:

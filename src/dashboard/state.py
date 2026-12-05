@@ -1,4 +1,4 @@
-"""Thread-safe application state container stored on app.state."""
+"""Thread-safe application state container and typed app.state accessors."""
 
 from __future__ import annotations
 
@@ -42,7 +42,25 @@ def get_ws_deck_store(ws: WebSocket) -> DeckStore:
     return store
 
 
-def get_template_dir(request: Request) -> Path:
+def get_template_dir(conn: Request | WebSocket) -> Path:
     """Return configured card template directory from app.state."""
-    path: Path = request.app.state.template_dir
+    path: Path = conn.app.state.template_dir
+    return path
+
+
+def get_ckpt_dir(conn: Request | WebSocket) -> Path:
+    """Return configured checkpoint directory from app.state."""
+    path: Path = conn.app.state.ckpt_dir
+    return path
+
+
+def get_static_dir(conn: Request | WebSocket) -> Path:
+    """Return configured static assets directory from app.state."""
+    path: Path = conn.app.state.static_dir
+    return path
+
+
+def get_logs_dir(conn: Request | WebSocket) -> Path:
+    """Return configured logs directory from app.state."""
+    path: Path = conn.app.state.logs_dir
     return path

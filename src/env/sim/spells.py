@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from src.env.sim.combat import apply_damage_to_entity, apply_damage_to_tower
 from src.env.sim.constants import TOWER_SPELL_PAD
-from src.env.sim.entities import PendingSpell, SimEntity, SimTower
 from src.env.sim.targeting import dist
+
+if TYPE_CHECKING:
+    from src.env.sim.entities import PendingSpell, SimEntity, SimTower
 
 
 def _hit_entities(sp: PendingSpell, entities: list[SimEntity]) -> int:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -15,8 +16,10 @@ from src.env.sim.constants import (
     OVERTIME_DURATION,
     RewardConfig,
 )
-from src.env.sim.entities import SimEntity, SimTower
 from src.env.sim.targeting import dist
+
+if TYPE_CHECKING:
+    from src.env.sim.entities import SimEntity, SimTower
 
 
 @dataclass(frozen=True)

@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import sys
 import types
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
 
 from src.live import auto_launcher, calibrate_window
 from src.live.calibration import EmulatorCalibration
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 def test_calibration_save_load_and_window_overlay(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

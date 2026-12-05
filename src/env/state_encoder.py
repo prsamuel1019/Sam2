@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+import functools
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -18,6 +19,9 @@ from src.spec import (
     SCALAR_DIM,
     WAIT_ACTION,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 RIVER_Y: tuple[int, int] = (15, 16)
 LEFT_BRIDGE_X: tuple[int, int] = (3, 4)
@@ -89,7 +93,10 @@ def build_terrain_channel() -> np.ndarray:
     return terrain
 
 
-TERRAIN_CHANNEL = build_terrain_channel()
+@functools.cache
+def _cached_terrain_channel() -> np.ndarray:
+    """Return cached static terrain channel without allocating on module import."""
+    return build_terrain_channel()
 
 
 def build_valid_troop_mask(enemy_left_alive: bool, enemy_right_alive: bool) -> np.ndarray:
@@ -208,7 +215,7 @@ def _encode_hand_and_masks(
 def encode_observation(obs_in: ObservationInput) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Encode game state into canonical (grid, scalars, card_mask, tile_mask) tensors."""
     grid = np.zeros((GRID_CHANNELS, ARENA_H, ARENA_W), dtype=np.float32)
-    grid[TERRAIN_CH] = TERRAIN_CHANNEL
+    grid[TERRAIN_CH] = _cached_terrain_channel()
     tower_hp_map, e_left_alive, e_right_alive = _encode_towers_grid(grid, obs_in.towers)
     valid_troop_2d = build_valid_troop_mask(e_left_alive, e_right_alive)
     grid[VALID_TROOP_CH] = valid_troop_2d.astype(np.float32)

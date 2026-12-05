@@ -17,7 +17,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 from src.dashboard.model_loader import verify_checkpoint_sha256
-from src.env.cr_sim import ClashRoyaleSimEnv, Observation
+from src.env.sim import ClashRoyaleSimEnv, Observation
 from src.model.policy_net import ClashPolicyNet, PolicyInputs
 from src.train.heuristics import scripted_tactical_action
 

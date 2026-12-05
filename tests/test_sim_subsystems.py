@@ -6,8 +6,7 @@ import numpy as np
 import pytest
 
 from src.env.cards import get_card
-from src.env.cr_sim import ClashRoyaleSimEnv
-from src.env.sim import elixir, rewards, spawning, spells
+from src.env.sim import ClashRoyaleSimEnv, elixir, rewards, spawning, spells
 from src.env.sim.entities import PendingSpell, SimEntity, build_initial_towers
 
 
@@ -17,7 +16,8 @@ def test_elixir_and_spawning_helpers() -> None:
     assert elixir.elixir_regen_rate(130.0, False) == pytest.approx(1.0 / 1.4)
     assert elixir.regenerate_elixir(9.9, 1.0, 1.0) == 10.0
     hand, queue = spawning.init_deck(["A", "B", "C", "D", "E", "F", "G", "H"], np.random.default_rng(1))
-    assert len(hand) == 4 and len(queue) == 4
+    assert len(hand) == 4
+    assert len(queue) == 4
     assert spawning.cycle_hand_slot(hand, queue, 0) is True
     assert spawning.cycle_hand_slot(hand, queue, 9) is False
 
@@ -30,7 +30,9 @@ def test_spells_and_rewards_termination() -> None:
     )
     sp = PendingSpell(0, "Zap", 5.0, 5.0, 120.0, 40.0, 2.5, "air_and_ground", 0.5, 0.1)
     rem, hits = spells.resolve_pending_spells([sp], [ent], towers, 0.2)
-    assert not rem and hits >= 1.0 and ent.hp < 0
+    assert not rem
+    assert hits >= 1.0
+    assert ent.hp < 0
 
     term, trunc, winner, _b, ot = rewards.check_termination(towers, (180.0, False), (0, 0), (1000.0, 1000.0))
     assert (term, trunc, winner, ot) == (False, False, -2, True)

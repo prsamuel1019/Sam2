@@ -10,13 +10,12 @@ import secrets
 import time
 from collections import deque
 from dataclasses import dataclass
-from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
 
-from src.config import CKPT_DIR, TEMPLATE_DIR, Settings
+from src.config import Settings
 from src.dashboard.frames import (
     HandState,
     MatchOutcome,
@@ -28,16 +27,20 @@ from src.dashboard.frames import (
     infer_step,
 )
 from src.dashboard.model_loader import ModelBundle, load_best_model
-from src.dashboard.schemas import ArenaFrame, WsCommand
 from src.dashboard.security import get_csrf_token, is_allowed_ws_origin
-from src.dashboard.state import DeckStore, get_ws_deck_store
-from src.env.cr_sim import OPPONENT_MODES, ClashRoyaleSimEnv
-from src.env.sim.types import Observation
+from src.dashboard.state import DeckStore, get_ckpt_dir, get_template_dir, get_ws_deck_store
+from src.env.sim import OPPONENT_MODES, ClashRoyaleSimEnv
 from src.live.adb_controller import ADBController
 from src.live.calibration import EmulatorCalibration
 from src.live.screen_capture import ScreenCapture
 from src.live.vision_extractor import VisionStateExtractor
 from src.spec import ARENA_W, WAIT_ACTION
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from src.dashboard.schemas import ArenaFrame, WsCommand
+    from src.env.sim.types import Observation
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -112,7 +115,7 @@ async def _listen_commands(ws: WebSocket, state: StreamState) -> None:
             cmd_times.append(now)
             cmd = json.loads(raw)
             if isinstance(cmd, dict) and cmd.get("action") == "set_autoplay":
-                await _handle_autoplay_cmd(ws, cast(WsCommand, cmd), state)
+                await _handle_autoplay_cmd(ws, cast("WsCommand", cmd), state)
     except (TimeoutError, WebSocketDisconnect, json.JSONDecodeError, ValueError, RuntimeError):
         return
 
@@ -148,7 +151,7 @@ def _step_real_frame(
 async def _run_real_stream(ws: WebSocket, bundle: ModelBundle, state: StreamState) -> None:
     """Capture frames from the live game window, run inference, and stream HUD updates."""
     store: DeckStore = get_ws_deck_store(ws)
-    template_dir: Path = getattr(ws.app.state, "template_dir", TEMPLATE_DIR)
+    template_dir: Path = get_template_dir(ws)
     calib = EmulatorCalibration.load()
     cap = ScreenCapture(calib, auto_detect_window=True)
     extractor = VisionStateExtractor(calib, template_dir=template_dir, deck=store.get_deck())
@@ -234,15 +237,15 @@ async def battle_stream(
     if not math.isfinite(speed) or not is_allowed_ws_origin(ws.headers.get("origin"), require_origin=require_origin):
         await ws.close(code=1008)
         return
-    if _WS_SEMAPHORE.locked():
+    sem: asyncio.Semaphore = getattr(ws.app.state, "ws_semaphore", _WS_SEMAPHORE)
+    if sem.locked():
         await ws.close(code=1013)
         return
-    await _WS_SEMAPHORE.acquire()
+    await sem.acquire()
     try:
         await ws.accept()
         safe_opponent = _resolve_opponent(opponent)
-        ckpt_dir: Path = getattr(ws.app.state, "ckpt_dir", CKPT_DIR)
-        bundle = load_best_model(ckpt_dir)
+        bundle = load_best_model(get_ckpt_dir(ws))
         delay = max(0.05, min(0.6, REAL_TICK_DELAY / max(speed, 0.25)))
         initial_auto = (not dry_run) and _live_control_allowed()
         state = StreamState(auto_play=initial_auto, last_activity=time.monotonic())
@@ -257,4 +260,4 @@ async def battle_stream(
         finally:
             listener_task.cancel()
     finally:
-        _WS_SEMAPHORE.release()
+        sem.release()

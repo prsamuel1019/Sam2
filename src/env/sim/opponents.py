@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 import numpy as np
 import torch
@@ -26,10 +25,14 @@ from src.env.sim.constants import (
     OpponentModelProtocol,
 )
 from src.env.sim.elixir import can_afford
-from src.env.sim.entities import SimEntity, SimTower
 from src.env.state_encoder import ObservationInput, TowerSnapshot, UnitSnapshot, encode_observation
 from src.model.policy_net import PolicyInputs
 from src.spec import ARENA_H, ARENA_W
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from src.env.sim.entities import SimEntity, SimTower
 
 
 class SimOpponentView(Protocol):

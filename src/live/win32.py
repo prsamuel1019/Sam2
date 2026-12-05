@@ -77,7 +77,7 @@ def _read_window_title(user32: _TitleReader, hwnd: int) -> str:
     return str(buf.value)
 
 
-def find_clash_window() -> WindowInfo | None:
+def find_clash_window() -> WindowInfo | None:  # pragma: no cover - Windows WINFUNCTYPE EnumWindows
     """Auto-locate the visible Clash Royale / Google Play Games / BlueStacks / LDPlayer client rect."""
     if sys.platform != "win32":
         return None
@@ -117,7 +117,7 @@ def find_clash_window() -> WindowInfo | None:
     return candidates[0][1]
 
 
-def find_game_window(
+def find_game_window(  # pragma: no cover - Windows WINFUNCTYPE EnumWindows
     keywords: tuple[str, ...] = ("Clash Royale", "Google Play Games", "BlueStacks", "LDPlayer"),
 ) -> tuple[str, tuple[int, int, int, int]] | None:
     """Locate the first visible matching game/emulator window and its screen rect."""

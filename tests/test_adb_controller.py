@@ -15,7 +15,8 @@ from src.live.calibration import EmulatorCalibration
 def test_adb_controller_dry_run_and_invalid_serial() -> None:
     """Verify dry-run play_card bounds and invalid ADB serial rejection."""
     ctrl = ADBController(EmulatorCalibration(), dry_run=True, min_action_interval=0.0)
-    assert ctrl.connect() and ctrl.play_card(0, 9, 20)
+    assert ctrl.connect()
+    assert ctrl.play_card(0, 9, 20)
     assert not ctrl.play_card(4, 0, 0)
     with pytest.raises(ValueError, match="Invalid ADB serial format"):
         ADBController(EmulatorCalibration(adb_serial="127.0.0.1:5555;rm -rf /"), dry_run=True)
@@ -30,8 +31,10 @@ def test_adb_mode_tap_cooldown_and_missing_binary(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(
         adb_mod, "run_fixed", lambda cmd, **_kw: (calls.append(cmd), types.SimpleNamespace(returncode=0))[1]
     )
-    assert ctrl.connect() is True and ctrl.play_card(0, 8, 22) is True
-    assert ctrl.play_card(1, 8, 22) is False and len(calls) == 3
+    assert ctrl.connect() is True
+    assert ctrl.play_card(0, 8, 22) is True
+    assert ctrl.play_card(1, 8, 22) is False
+    assert len(calls) == 3
 
     monkeypatch.setattr(adb_mod, "run_fixed", lambda *_a, **_kw: types.SimpleNamespace(returncode=1))
     assert ctrl.connect() is False
@@ -53,4 +56,5 @@ def test_win32_platform_guards_and_clicks(monkeypatch: pytest.MonkeyPatch) -> No
         monkeypatch.setattr(adb_mod, "find_clash_window", lambda: None)
         monkeypatch.setattr(adb_mod, "ensure_foreground", lambda _h: True)
         monkeypatch.setattr(adb_mod, "win32_click", lambda x, y: clicks.append((x, y)))
-        assert ctrl.play_card(0, 8, 22) is True and len(clicks) == 2
+        assert ctrl.play_card(0, 8, 22) is True
+        assert len(clicks) == 2

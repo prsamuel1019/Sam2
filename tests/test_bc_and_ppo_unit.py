@@ -4,17 +4,20 @@ from __future__ import annotations
 
 import json
 import sys
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 import torch
 
 from src.env.cards import PLAYER_DEFAULT_DECK
-from src.env.cr_sim import ClashRoyaleSimEnv
+from src.env.sim import ClashRoyaleSimEnv
 from src.model.policy_net import ClashPolicyNet
 from src.train import eval_baselines
 from src.train.bc_data import import_jsonl_demos, load_demo_dataset
 from src.train.ppo_io import CheckpointManager, TrainingProgress, save_training_plot
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 def test_jsonl_demo_import_and_empty_error(tmp_path: Path) -> None:
@@ -50,7 +53,7 @@ def test_checkpoint_manager_saves_best(tmp_path: Path) -> None:
     assert not (tmp_path / "plot.png").exists()
 
 
-def test_eval_baselines_and_main(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_eval_baselines_and_main(monkeypatch: pytest.MonkeyPatch) -> None:
     """Verify eval_baselines random/scripted/model paths and CLI output artifacts."""
 
     class FastEnv(ClashRoyaleSimEnv):
@@ -73,6 +76,21 @@ def test_eval_baselines_and_main(monkeypatch: pytest.MonkeyPatch, tmp_path: Path
         eval_baselines.evaluate_policy("Scripted", eval_baselines.EvalConfig(mode="scripted", episodes=2))["episodes"]
         == 2
     )
+
+
+def test_cli_parsers_and_main_entrypoints(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Verify build_parser and main() entrypoints for train_bc and train_ppo."""
+    from src.train import train_bc, train_ppo
+
+    called: list[str] = []
+    monkeypatch.setattr(train_bc, "generate_sim_demos", lambda _n, _p: called.append("gen"))
+    monkeypatch.setattr(train_bc, "run_bc", lambda _cfg: called.append("bc") or {})
+    assert train_bc.main(["--generate-sim-demos", "1", "--data", str(tmp_path / "d.npz")]) == 0
+    assert called == ["gen", "bc"]
+
+    monkeypatch.setattr(train_ppo, "run_ppo", lambda _cfg: called.append("ppo") or (tmp_path / "p.pt"))
+    assert train_ppo.main(["--timesteps", "64"]) == 0
+    assert called[-1] == "ppo"
     ckpt_dir, out_dir = tmp_path / "c", tmp_path / "o"
     ckpt_dir.mkdir()
     torch.save({"model_state_dict": ClashPolicyNet().state_dict()}, ckpt_dir / "bc_best.pt")
@@ -80,4 +98,5 @@ def test_eval_baselines_and_main(monkeypatch: pytest.MonkeyPatch, tmp_path: Path
         sys, "argv", ["eval", "--episodes", "2", "--ckpt-dir", str(ckpt_dir), "--out-dir", str(out_dir)]
     )
     eval_baselines.main()
-    assert (out_dir / "baseline_eval.json").exists() and (out_dir / "baseline_comparison.png").exists()
+    assert (out_dir / "baseline_eval.json").exists()
+    assert (out_dir / "baseline_comparison.png").exists()

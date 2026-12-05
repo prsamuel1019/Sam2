@@ -5,11 +5,14 @@ from __future__ import annotations
 import hashlib
 import logging
 from dataclasses import dataclass
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import torch
 
 from src.model.policy_net import ClashPolicyNet
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 logger = logging.getLogger(__name__)
 CHECKPOINT_PRIORITY: tuple[str, ...] = ("ppo_best.pt", "ppo_latest.pt", "bc_best.pt")

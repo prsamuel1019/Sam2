@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
-import gymnasium as gym
 import numpy as np
 import numpy.typing as npt
 import torch
@@ -13,7 +12,11 @@ import torch.nn.functional as F
 
 from src.model.policy_net import ClashPolicyNet, PolicyInputs
 from src.spec import ARENA_H, ARENA_W, GRID_CHANNELS, NUM_CARD_ACTIONS, NUM_TILES, SCALAR_DIM, WAIT_ACTION
-from src.train.ppo_config import PPOConfig, RolloutBuffer
+
+if TYPE_CHECKING:
+    import gymnasium as gym
+
+    from src.train.ppo_config import PPOConfig, RolloutBuffer
 
 ADV_EPS: float = 1e-8
 GRAD_CLIP_NORM: float = 0.5
@@ -93,27 +96,18 @@ def _obs_to_tensors(
     )
 
 
-def _step_envs(
-    envs: gym.vector.SyncVectorEnv,
-    actions: np.ndarray,
-) -> tuple[
+_EnvStepTuple = tuple[
     dict[str, npt.NDArray[np.float32]],
     npt.NDArray[np.float64],
     npt.NDArray[np.bool_],
     npt.NDArray[np.bool_],
     dict[str, object],
-]:
+]
+
+
+def _step_envs(envs: gym.vector.SyncVectorEnv, actions: np.ndarray) -> _EnvStepTuple:
     """Step vectorized envs with explicit output types."""
-    return cast(
-        tuple[
-            dict[str, npt.NDArray[np.float32]],
-            npt.NDArray[np.float64],
-            npt.NDArray[np.bool_],
-            npt.NDArray[np.bool_],
-            dict[str, object],
-        ],
-        envs.step(actions),
-    )
+    return cast("_EnvStepTuple", envs.step(actions))
 
 
 def collect_rollout(

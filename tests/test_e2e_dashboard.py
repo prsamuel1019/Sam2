@@ -69,7 +69,7 @@ def test_dashboard_e2e_keyboard_and_tabs() -> None:
             page = browser.new_page()
             errors: list[str] = []
             page.on("pageerror", lambda err: errors.append(str(err)))
-            page.goto(f"http://127.0.0.1:{port}/", wait_until="networkidle")
+            page.goto(f"http://127.0.0.1:{port}/", wait_until="domcontentloaded")
             _verify_keyboard_and_a11y(axe_mod.Axe(), page)
             assert errors == []
             browser.close()

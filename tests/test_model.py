@@ -60,7 +60,8 @@ def test_policy_net_param_budget_and_latency(monkeypatch: pytest.MonkeyPatch) ->
         text=True,
         check=False,
     )
-    assert res_opt.returncode != 0 and "ValueError" in res_opt.stderr
+    assert res_opt.returncode != 0
+    assert "ValueError" in res_opt.stderr
 
 
 def test_bc_and_ppo_smoke(tmp_path: Path) -> None:

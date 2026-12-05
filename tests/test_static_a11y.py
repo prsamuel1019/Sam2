@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from fastapi.testclient import TestClient
+if TYPE_CHECKING:
+    from fastapi.testclient import TestClient
 
 JS_MODULES = ("main.js", "state.js", "a11y.js", "api.js", "canvas.js", "hud.js", "ws.js")
 
@@ -31,11 +33,17 @@ def test_index_has_no_inline_code_and_valid_aria_tabs() -> None:
     assert not re.search(r"\son[a-z]+\s*=", html, flags=re.IGNORECASE)
     tab_controls = re.findall(r'role="tab"[^>]*aria-controls="([^"]+)"', html)
     panel_ids = re.findall(r'id="([^"]+)"[^>]*role="tabpanel"', html)
-    assert len(tab_controls) == 2 and set(tab_controls) == set(panel_ids)
-    assert 'role="progressbar"' in html and "aria-valuetext=" in html
-    assert "skip-link" in html and "<noscript>" in html
+    assert len(tab_controls) == 2
+    assert set(tab_controls) == set(panel_ids)
+    assert 'role="progressbar"' in html
+    assert "aria-valuetext=" in html
+    assert "skip-link" in html
+    assert "<noscript>" in html
     assert 'name="color-scheme"' in html
-    assert 'id="arenaSummary"' in html and 'id="heatmapTableBody"' in html
-    assert 'aria-labelledby="arenaHeading"' in html and 'aria-describedby="arenaSummary"' in html
-    assert 'id="statusMsg"' in html and '<div class="tabs" role="tablist"' in html
+    assert 'id="arenaSummary"' in html
+    assert 'id="heatmapTableBody"' in html
+    assert 'aria-labelledby="arenaHeading"' in html
+    assert 'aria-describedby="arenaSummary"' in html
+    assert 'id="statusMsg"' in html
+    assert '<div class="tabs" role="tablist"' in html
     assert 'role="log"' not in html

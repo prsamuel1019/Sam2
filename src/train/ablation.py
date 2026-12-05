@@ -5,11 +5,14 @@ from __future__ import annotations
 import json
 import math
 from dataclasses import asdict, dataclass
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 from src.config import CKPT_DIR, LOGS_DIR
 from src.train.eval_baselines import EvalConfig, evaluate_policy
 from src.train.train_ppo import PPOConfig, run_ppo
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 @dataclass(frozen=True)

@@ -40,16 +40,39 @@ def test_win32_helpers_and_dpi(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(sys, "platform", "linux")
     assert win32.find_clash_window() is None
+    assert win32.find_game_window() is None
+    assert win32.is_left_mouse_down() is False
+    assert win32.ensure_foreground(None) is True
+    win32.win32_click(0, 0)
     win32.enable_dpi_awareness()
 
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setattr(
         ctypes,
         "windll",
-        SimpleNamespace(shcore=SimpleNamespace(SetProcessDpiAwareness=lambda _v: 0), user32=_make_fake_user32()),
+        SimpleNamespace(
+            shcore=SimpleNamespace(SetProcessDpiAwareness=lambda _v: 0),
+            user32=SimpleNamespace(
+                **_make_fake_user32().__dict__,
+                GetAsyncKeyState=lambda _vk: 0,
+                IsIconic=lambda _h: 0,
+                GetForegroundWindow=lambda: 999,
+                GetWindowThreadProcessId=lambda _h, _p: 222,
+                AttachThreadInput=lambda _a, _b, _f: 1,
+                AllowSetForegroundWindow=lambda _a: 1,
+                BringWindowToTop=lambda _h: 1,
+                SetForegroundWindow=lambda _h: 1,
+                SetCursorPos=lambda _x, _y: 1,
+                SendInput=lambda _n, _p, _sz: 1,
+            ),
+            kernel32=SimpleNamespace(GetCurrentThreadId=lambda: 111),
+        ),
         raising=False,
     )
     win32.enable_dpi_awareness()
+    assert win32.is_left_mouse_down() is False
+    assert win32.ensure_foreground(101) is True
+    win32.win32_click(100, 200)
 
 
 def test_adb_win32_branch_and_safe_proc_errors(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -177,8 +200,24 @@ def test_detect_playfield_rect_edge_cases() -> None:
     """Verify detect_playfield_rect handles portrait, wide, and black frames cleanly."""
     black = np.zeros((720, 1280, 3), dtype=np.uint8)
     x, y, w, h = detect_playfield_rect(black)
-    assert w > 0 and h > 0 and x >= 0 and y >= 0
+    assert w > 0
+    assert h > 0
+    assert x >= 0
+    assert y >= 0
 
     portrait = np.full((960, 400, 3), 200, dtype=np.uint8)
     px, py, pw, ph = detect_playfield_rect(portrait)
-    assert pw == 400 and ph <= 960 and px == 0 and py >= 0
+    assert pw == 400
+    assert ph <= 960
+    assert px == 0
+    assert py >= 0
+
+
+def test_auto_launcher_main_cli(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify auto_launcher.main parses args, opens Chrome, and returns 0."""
+    monkeypatch.setattr(auto_launcher, "enable_dpi_awareness", lambda: None)
+    monkeypatch.setattr(auto_launcher, "ensure_dashboard_running", lambda *_a, **_kw: None)
+    opened: list[str] = []
+    monkeypatch.setattr(auto_launcher, "open_chrome_dashboard", opened.append)
+    assert auto_launcher.main(["--port", "8010"]) == 0
+    assert opened == ["http://127.0.0.1:8010/?mode=real"]

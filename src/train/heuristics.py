@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 import numpy as np
 
 from src.env.cards import get_card
-from src.env.cr_sim import ClashRoyaleSimEnv
-from src.env.sim.entities import SimEntity
 from src.env.state_encoder import build_valid_troop_mask
 from src.spec import ARENA_H, ARENA_W, WAIT_ACTION
+
+if TYPE_CHECKING:
+    from src.env.sim import ClashRoyaleSimEnv
+    from src.env.sim.entities import SimEntity
 
 MIN_TROOP_ROW: int = 17
 LEFT_LANE_X: float = 3.5

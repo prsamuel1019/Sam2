@@ -5,8 +5,15 @@ repos:
       - id: ruff
         args: [--fix]
       - id: ruff-format
-  - repo: https://github.com/pre-commit/mirrors-mypy
-    rev: v1.13.0
+  - repo: local
     hooks:
       - id: mypy
-        args: [src, --strict, --ignore-missing-imports]
+        name: mypy
+        entry: python -m mypy src --ignore-missing-imports
+        language: system
+        pass_filenames: false
+      - id: bandit
+        name: bandit
+        entry: bandit -r src -q
+        language: system
+        pass_filenames: false

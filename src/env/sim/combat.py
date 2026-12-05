@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from src.env.sim import targeting
 from src.env.sim.constants import MELEE_PAD, TOWER_MELEE_PAD, TOWER_SCAN_PAD
-from src.env.sim.entities import SimEntity, SimTower
 from src.env.sim.targeting import can_target, dist
+
+if TYPE_CHECKING:
+    from src.env.sim.entities import SimEntity, SimTower
 
 
 def _team_hp(towers: list[SimTower], team: int) -> float:

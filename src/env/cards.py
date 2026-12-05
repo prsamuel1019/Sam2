@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import json
 from typing import cast
 
@@ -82,18 +83,22 @@ def load_card_db() -> dict[str, CardStats]:
     for k, v in raw.items():
         if not isinstance(v, dict) or not required.issubset(v):
             raise ValueError(f"Malformed card entry for key {k!r} in {ENRICHED_JSON_PATH}")
-        out[str(k)] = cast(CardStats, v)
+        out[str(k)] = cast("CardStats", v)
     return out
 
 
-CARD_DB: dict[str, CardStats] = load_card_db()
+@functools.cache
+def get_card_db() -> dict[str, CardStats]:
+    """Return cached enriched 110-card database without reading disk on module import."""
+    return load_card_db()
 
 
 def get_card(name: str) -> CardStats:
     """Return enriched stats dictionary for the given card name."""
-    if name not in CARD_DB:
-        raise KeyError(f"Unknown card '{name}'. Available count: {len(CARD_DB)}")
-    return CARD_DB[name]
+    db = get_card_db()
+    if name not in db:
+        raise KeyError(f"Unknown card '{name}'. Available count: {len(db)}")
+    return db[name]
 
 
 def card_feature_vector(name: str) -> np.ndarray:

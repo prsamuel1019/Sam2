@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from typing import TYPE_CHECKING
 
 import pytest
 from fastapi.testclient import TestClient
@@ -10,8 +10,11 @@ from fastapi.testclient import TestClient
 from src.dashboard.app import app
 from src.dashboard.security import reset_rate_limits
 from src.env.cards import PLAYER_DEFAULT_DECK
-from src.env.cr_sim import ClashRoyaleSimEnv
+from src.env.sim import ClashRoyaleSimEnv
 from src.model.policy_net import ClashPolicyNet
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 
 @pytest.fixture
@@ -25,9 +28,11 @@ def client() -> Iterator[TestClient]:
 def reset_deck() -> Iterator[None]:
     """Restore the default 8-card deck and rate limits before and after every test."""
     reset_rate_limits()
+    app.state.rate_limiter.clear()
     app.state.deck_store.set_deck(PLAYER_DEFAULT_DECK)
     yield
     reset_rate_limits()
+    app.state.rate_limiter.clear()
     app.state.deck_store.set_deck(PLAYER_DEFAULT_DECK)
 
 

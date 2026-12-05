@@ -5,13 +5,16 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import asdict, dataclass
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from src.config import DEFAULT_CALIB_PATH
 from src.live.win32 import WindowInfo, find_clash_window
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 SAFE_SERIAL_RE = re.compile(r"^[A-Za-z0-9.:_-]{1,64}$")
 RECT_COORD_BOUND: int = 16384

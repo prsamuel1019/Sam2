@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 import torch
 
-from src.env.cr_sim import OPPONENT_MODES, ClashRoyaleSimEnv
+from src.env.sim import OPPONENT_MODES, ClashRoyaleSimEnv
 from src.model.policy_net import ClashPolicyNet
 from src.train.heuristics import scripted_tactical_action
 from src.train.train_ppo import train_ppo

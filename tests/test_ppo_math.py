@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
@@ -23,6 +23,9 @@ from src.train.ppo_algo import (
 )
 from src.train.ppo_config import PPOConfig, RolloutBuffer
 from src.train.ppo_io import MetricsLogger, UpdateStats
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 def test_compute_gae_hand_computed() -> None:
@@ -114,7 +117,9 @@ def test_ppo_update_with_bc_aux_and_rng() -> None:
         torch.zeros(4, dtype=torch.long),
     )
     pg, vl, ent = ppo_update(model, opt, flatten_rollout(buf, adv, ret), bc, cfg)
-    assert np.isfinite(pg) and np.isfinite(vl) and np.isfinite(ent)
+    assert np.isfinite(pg)
+    assert np.isfinite(vl)
+    assert np.isfinite(ent)
 
 
 @given(

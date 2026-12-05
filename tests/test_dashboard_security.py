@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import pytest
-from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from src.dashboard.security import CSRF_TOKEN
+
+if TYPE_CHECKING:
+    from fastapi.testclient import TestClient
 
 
 @pytest.mark.parametrize("route", ["/", "/api/cards"])
@@ -15,7 +19,8 @@ def test_security_headers_and_strict_csp(client: TestClient, route: str) -> None
     res = client.get(route)
     assert res.status_code == 200
     csp = res.headers.get("content-security-policy", "")
-    assert "unsafe-inline" not in csp and "connect-src 'self'" in csp
+    assert "unsafe-inline" not in csp
+    assert "connect-src 'self'" in csp
     assert res.headers.get("x-content-type-options") == "nosniff"
     assert res.headers.get("x-frame-options") == "DENY"
     assert res.headers.get("cross-origin-opener-policy") == "same-origin"
@@ -105,9 +110,9 @@ def test_ws_csrf_oversize_and_concurrency_cap(client: TestClient, monkeypatch: p
 
     from starlette.websockets import WebSocketDisconnect
 
-    from src.dashboard import streaming
+    from src.dashboard.app import app
 
-    monkeypatch.setattr(streaming._WS_SEMAPHORE, "locked", lambda: True)
+    monkeypatch.setattr(app.state.ws_semaphore, "locked", lambda: True)
     with (
         pytest.raises(WebSocketDisconnect),
         client.websocket_connect(

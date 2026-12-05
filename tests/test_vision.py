@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
@@ -10,6 +10,9 @@ import pytest
 from src.env.state_encoder import ARENA_H, ARENA_W, GRID_CHANNELS, NUM_TILES, SCALAR_DIM
 from src.live.calibration import EmulatorCalibration, detect_playfield_rect
 from src.live.vision_extractor import VisionStateExtractor
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 def test_vision_extractor_on_synthetic_frame() -> None:
@@ -22,8 +25,10 @@ def test_vision_extractor_on_synthetic_frame() -> None:
     obs = extractor.frame_to_observation(frame)
     assert obs["grid"].shape == (GRID_CHANNELS, ARENA_H, ARENA_W)
     assert obs["scalars"].shape == (SCALAR_DIM,)
-    assert obs["card_mask"].shape == (5,) and obs["tile_mask"].shape == (5, NUM_TILES)
-    assert 3.5 <= obs["elixir"] <= 6.5 and len(obs["units"]) >= 2
+    assert obs["card_mask"].shape == (5,)
+    assert obs["tile_mask"].shape == (5, NUM_TILES)
+    assert 3.5 <= obs["elixir"] <= 6.5
+    assert len(obs["units"]) >= 2
 
 
 def test_grayscale_card_timeout_and_cooldown() -> None:
@@ -50,7 +55,8 @@ def test_template_save_and_match(tmp_path: Path) -> None:
     sx1, sy1, sx2, sy2 = [int(v * d) for v, d in zip(calib.hand_slots_norm[0], (540, 960, 540, 960), strict=True)]
     frame[sy1:sy2, sx1:sx2] = (30, 180, 240)
     saved = extractor.save_slot_template(frame, 0, "Knight")
-    assert saved.exists() and "Knight" in extractor.templates
+    assert saved.exists()
+    assert "Knight" in extractor.templates
     assert extractor.extract_hand_cards(frame)[0] == "Knight"
 
 
@@ -74,4 +80,5 @@ def test_detect_playfield_rect_with_sidebar() -> None:
     frame[100:900, 27:52] = 30
     frame[100:900, 241:801] = 80
     x0, y0, pw, ph = detect_playfield_rect(frame)
-    assert (y0, pw, ph) == (0, 560, 996) and 238 <= x0 <= 244
+    assert (y0, pw, ph) == (0, 560, 996)
+    assert 238 <= x0 <= 244

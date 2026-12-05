@@ -3,15 +3,12 @@
 from __future__ import annotations
 
 import re
-from pathlib import Path
-from typing import TypedDict
+from typing import TYPE_CHECKING, TypedDict
 
 import cv2
-import numpy as np
 
-from src.env.cards import CARD_DB, PLAYER_DEFAULT_DECK, get_card
+from src.env.cards import PLAYER_DEFAULT_DECK, get_card, get_card_db
 from src.env.state_encoder import ObservationInput, TowerSnapshot, UnitSnapshot, encode_observation
-from src.live.calibration import EmulatorCalibration
 from src.live.vision_constants import (
     DEFAULT_COOLDOWN_S,
     DEFAULT_TIME_REMAINING,
@@ -26,6 +23,13 @@ from src.live.vision_detectors import (
     crop_slot_artwork,
 )
 from src.live.vision_templates import TemplateMatcher
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    import numpy as np
+
+    from src.live.calibration import EmulatorCalibration
 
 _SAFE_NAME_RE = re.compile(r"^[A-Za-z0-9 ._'-]{1,40}$")
 ELIXIR_EPS: float = 1e-6
@@ -80,7 +84,7 @@ class VisionStateExtractor:
             raise ValueError("template_dir is not configured")
         if slot_idx not in (0, 1, 2, 3):
             raise ValueError("slot_idx must be 0..3")
-        if card_name not in CARD_DB or not _SAFE_NAME_RE.match(card_name):
+        if card_name not in get_card_db() or not _SAFE_NAME_RE.match(card_name):
             raise ValueError(f"Unsupported card name: {card_name}")
 
         crop = crop_slot_artwork(frame_bgr, self.calib, slot_idx)
@@ -94,7 +98,8 @@ class VisionStateExtractor:
 
     def set_deck(self, deck_cards: list[str]) -> None:
         """Update the active 8-card deck and reset hand tracking."""
-        valid = [c for c in deck_cards if c in CARD_DB]
+        db = get_card_db()
+        valid = [c for c in deck_cards if c in db]
         if len(valid) >= HAND_SLOTS:
             self.deck = valid[:8]
             self.hand = self.deck[:HAND_SLOTS]

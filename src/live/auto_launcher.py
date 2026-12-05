@@ -9,6 +9,7 @@ import sys
 import time
 import webbrowser
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import psutil
 
@@ -16,6 +17,9 @@ from src.config import ROOT_DIR
 from src.live.calibration import find_clash_window
 from src.live.safe_proc import PopenProcess, popen_fixed
 from src.live.win32 import enable_dpi_awareness
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 logger = logging.getLogger(__name__)
 CHROME_CANDIDATES: tuple[str, ...] = (
@@ -121,16 +125,20 @@ def _watch_for_window(url: str) -> None:
         logger.info("[Launcher] Stopped.")
 
 
-def main() -> None:  # pragma: no cover
-    """CLI entry point to launch and optionally watch for the Clash Royale window."""
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
-    enable_dpi_awareness()
+def build_parser() -> argparse.ArgumentParser:
+    """Build argument parser for the Clash Royale AI launcher CLI."""
     parser = argparse.ArgumentParser(description="Plug-and-play Clash Royale AI Launcher")
     parser.add_argument("--watch", action="store_true", help="Wait until Clash Royale window opens, then open Chrome")
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--force-restart", action="store_true", help="Restart an existing dashboard process on port")
-    args = parser.parse_args()
+    return parser
 
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """CLI entry point to launch and optionally watch for the Clash Royale window."""
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    enable_dpi_awareness()
+    args = build_parser().parse_args(list(argv) if argv is not None else None)
     proc = ensure_dashboard_running(args.port, force_restart=args.force_restart)
     url = f"http://127.0.0.1:{args.port}/?mode=real"
     if not args.watch:
@@ -138,13 +146,14 @@ def main() -> None:  # pragma: no cover
         open_chrome_dashboard(url)
         if proc is not None:
             proc.wait()
-        return
+        return 0
     try:
         _watch_for_window(url)
     finally:
         if proc is not None:
             proc.terminate()
+    return 0
 
 
-if __name__ == "__main__":  # pragma: no cover
-    main()
+if __name__ == "__main__":
+    raise SystemExit(main())

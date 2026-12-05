@@ -2,15 +2,16 @@
 
 import numpy as np
 
-from src.env.cards import CARD_DB, PLAYER_DEFAULT_DECK, card_feature_vector
-from src.env.cr_sim import ClashRoyaleSimEnv
-from src.env.state_encoder import ARENA_H, ARENA_W, GRID_CHANNELS, NUM_TILES, SCALAR_DIM
+from src.env.cards import PLAYER_DEFAULT_DECK, card_feature_vector, get_card_db
+from src.env.sim import ClashRoyaleSimEnv
+from src.spec import ARENA_H, ARENA_W, GRID_CHANNELS, NUM_TILES, SCALAR_DIM
 
 
 def test_card_db_populated_from_csv() -> None:
-    assert len(CARD_DB) >= 90
+    db = get_card_db()
+    assert len(db) >= 90
     for name in PLAYER_DEFAULT_DECK:
-        assert name in CARD_DB
+        assert name in db
         feat = card_feature_vector(name)
         assert feat.shape == (10,)
         assert np.all(np.isfinite(feat))
@@ -36,7 +37,8 @@ def test_sim_env_reset_and_step() -> None:
         assert np.isfinite(reward)
         if terminated or truncated:
             break
-    assert "player_crowns" in info and "enemy_crowns" in info
+    assert "player_crowns" in info
+    assert "enemy_crowns" in info
 
 
 def test_center_pull_aggro_mechanic() -> None:

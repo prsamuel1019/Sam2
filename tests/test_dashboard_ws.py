@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
-from fastapi.testclient import TestClient
 
 from src.dashboard.frames import StepInference
 from src.dashboard.security import CSRF_TOKEN
-from src.env.cr_sim import OPPONENT_MODES, ClashRoyaleSimEnv
+from src.env.sim import OPPONENT_MODES, ClashRoyaleSimEnv
+
+if TYPE_CHECKING:
+    from fastapi.testclient import TestClient
 
 
 def test_ui_opponent_options_reach_sim_unchanged(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:

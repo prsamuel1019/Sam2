@@ -5,15 +5,19 @@ from __future__ import annotations
 import csv
 import logging
 from dataclasses import dataclass
-from pathlib import Path
 
 import matplotlib
 
 matplotlib.use("Agg")
+from typing import TYPE_CHECKING
+
 import matplotlib.pyplot as plt
 import torch
 
-from src.model.policy_net import ClashPolicyNet
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from src.model.policy_net import ClashPolicyNet
 
 logger = logging.getLogger(__name__)
 MIN_WINRATE_EPISODES: int = 25

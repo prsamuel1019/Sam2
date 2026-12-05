@@ -5,8 +5,7 @@ from __future__ import annotations
 import importlib
 import logging
 import shutil
-from types import ModuleType
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 import cv2
 import numpy as np
@@ -21,6 +20,9 @@ from src.live.calibration import (
 )
 from src.live.safe_proc import SubprocessError, run_fixed
 from src.live.win32 import enable_dpi_awareness
+
+if TYPE_CHECKING:
+    from types import ModuleType
 
 logger = logging.getLogger(__name__)
 

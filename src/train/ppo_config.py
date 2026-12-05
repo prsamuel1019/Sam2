@@ -2,18 +2,21 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import gymnasium as gym
 import torch
 
 from src.dashboard.model_loader import verify_checkpoint_sha256
-from src.env.cr_sim import ClashRoyaleSimEnv
+from src.env.sim import ClashRoyaleSimEnv
 from src.model.policy_net import ClashPolicyNet
 from src.spec import ARENA_H, ARENA_W, GRID_CHANNELS, NUM_CARD_ACTIONS, NUM_TILES, SCALAR_DIM
 from src.train.train_bc import load_demo_dataset
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 ADAM_EPS: float = 1e-5
 

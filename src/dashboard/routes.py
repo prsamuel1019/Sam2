@@ -15,7 +15,7 @@ from src.dashboard.model_loader import load_best_model
 from src.dashboard.schemas import BaselineEntry, CaptureTemplateRequest, DeckUpdateRequest
 from src.dashboard.security import get_csrf_token
 from src.dashboard.state import DeckStore, get_deck_store
-from src.env.cards import CARD_DB, PLAYER_DEFAULT_DECK
+from src.env.cards import PLAYER_DEFAULT_DECK, get_card_db
 from src.live.calibration import EmulatorCalibration, find_clash_window
 from src.live.screen_capture import ScreenCapture
 from src.live.vision_extractor import VisionStateExtractor
@@ -90,7 +90,7 @@ def list_cards(store: DeckStoreDep) -> JSONResponse:
     """Return all 110 enriched Clash Royale cards and the active/default 8-card deck."""
     cards = [
         {"name": c["name"], "elixir": int(c["elixir"]), "role": c["role"], "card_type": c["card_type"]}
-        for c in sorted(CARD_DB.values(), key=lambda c: (c["elixir"], c["name"]))
+        for c in sorted(get_card_db().values(), key=lambda c: (c["elixir"], c["name"]))
     ]
     return JSONResponse(
         {"count": len(cards), "cards": cards, "default_deck": PLAYER_DEFAULT_DECK, "active_deck": store.get_deck()}
@@ -100,7 +100,8 @@ def list_cards(store: DeckStoreDep) -> JSONResponse:
 @router.post("/api/deck")
 def update_deck(req: DeckUpdateRequest, store: DeckStoreDep) -> JSONResponse:
     """Update the active 8-card deck used by the live vision tracker and simulator."""
-    valid = [c for c in req.deck if c in CARD_DB]
+    db = get_card_db()
+    valid = [c for c in req.deck if c in db]
     if len(valid) != DECK_SIZE:
         return JSONResponse({"ok": False, "error": "Please select exactly 8 valid cards."}, status_code=400)
     return JSONResponse({"ok": True, "active_deck": store.set_deck(valid)})
@@ -113,7 +114,7 @@ def capture_template(
     store: DeckStoreDep,
 ) -> JSONResponse:
     """Capture a card slot crop from the open Clash Royale window so CV recognizes that card anytime."""
-    if req.card_name not in CARD_DB:
+    if req.card_name not in get_card_db():
         return JSONResponse({"ok": False, "error": "Unknown card name."}, status_code=400)
     calib = EmulatorCalibration.load()
     cap = ScreenCapture(calib, auto_detect_window=True)

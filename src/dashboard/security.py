@@ -5,11 +5,15 @@ from __future__ import annotations
 import secrets
 import time
 from collections import defaultdict, deque
-from collections.abc import Awaitable, Callable
+from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
-from fastapi import Request, Response
 from fastapi.responses import JSONResponse
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
+    from fastapi import Request, Response
 
 MAX_POST_BODY_BYTES: int = 8192
 STATIC_CACHE_CONTROL: str = "public, max-age=3600"
@@ -21,7 +25,35 @@ LOOPBACK_HOSTS: frozenset[str] = frozenset({"127.0.0.1", "localhost", "::1"})
 
 _csrf_state: dict[str, str] = {"token": secrets.token_urlsafe(32)}
 CSRF_TOKEN: str = _csrf_state["token"]  # module-level alias for backward compat
-_RATE_BUCKETS: dict[str, deque[float]] = defaultdict(deque)
+
+
+class RateLimiter:
+    """Per-IP sliding-window rate limiter for mutating API endpoints."""
+
+    def __init__(self, max_reqs: int = RATE_LIMIT_MAX_REQS, window_sec: float = RATE_LIMIT_WINDOW_SEC) -> None:
+        """Initialize empty per-IP sliding-window buckets."""
+        self.max_reqs = max_reqs
+        self.window_sec = window_sec
+        self._buckets: dict[str, deque[float]] = defaultdict(deque)
+
+    def allow(self, client_ip: str, path: str) -> bool:
+        """Return True and record request timestamp if under the sliding-window cap."""
+        key = f"{client_ip}:{path}"
+        now = time.monotonic()
+        bucket = self._buckets[key]
+        while bucket and now - bucket[0] > self.window_sec:
+            bucket.popleft()
+        if len(bucket) >= self.max_reqs:
+            return False
+        bucket.append(now)
+        return True
+
+    def clear(self) -> None:
+        """Reset all tracked rate-limit buckets."""
+        self._buckets.clear()
+
+
+_DEFAULT_LIMITER = RateLimiter()
 
 
 def get_csrf_token() -> str:
@@ -60,7 +92,7 @@ def is_allowed_ws_origin(origin: str | None, require_origin: bool = False) -> bo
 
 def reset_rate_limits() -> None:
     """Clear per-IP rate limit buckets (used by test fixtures)."""
-    _RATE_BUCKETS.clear()
+    _DEFAULT_LIMITER.clear()
 
 
 def _check_rate_limit(request: Request) -> JSONResponse | None:
@@ -68,14 +100,9 @@ def _check_rate_limit(request: Request) -> JSONResponse | None:
     if request.url.path not in RATE_LIMITED_PATHS:
         return None
     client_ip = request.client.host if request.client else "127.0.0.1"
-    key = f"{client_ip}:{request.url.path}"
-    now = time.monotonic()
-    bucket = _RATE_BUCKETS[key]
-    while bucket and now - bucket[0] > RATE_LIMIT_WINDOW_SEC:
-        bucket.popleft()
-    if len(bucket) >= RATE_LIMIT_MAX_REQS:
+    limiter: RateLimiter = getattr(request.app.state, "rate_limiter", _DEFAULT_LIMITER)
+    if not limiter.allow(client_ip, request.url.path):
         return JSONResponse({"ok": False, "error": "Rate limit exceeded."}, status_code=429)
-    bucket.append(now)
     return None
 
 

@@ -6,7 +6,7 @@ import argparse
 import logging
 import time
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 import numpy.typing as npt
@@ -21,6 +21,9 @@ from src.train.ppo_io import (
     UpdateStats,
     save_training_plot,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 logger = logging.getLogger(__name__)
 RECENT_WINDOW: int = 40
@@ -45,7 +48,7 @@ def run_ppo(config: PPOConfig) -> Path:
 
     num_updates = max(1, config.total_timesteps // (config.num_envs * config.num_steps))
     buf = RolloutBuffer.allocate(config.num_steps, config.num_envs, device)
-    obs_raw = cast(dict[str, npt.NDArray[np.float32]], envs.reset(seed=config.seed)[0])
+    obs_raw = cast("dict[str, npt.NDArray[np.float32]]", envs.reset(seed=config.seed)[0])
     obs_init: dict[str, npt.NDArray[np.float32]] = {str(k): np.asarray(v, dtype=np.float32) for k, v in obs_raw.items()}
     state = RolloutState(
         obs=obs_init,
@@ -79,23 +82,28 @@ def train_ppo(config: PPOConfig | None = None) -> Path:
     return run_ppo(config or PPOConfig())
 
 
-def main() -> None:  # pragma: no cover
+def build_parser() -> argparse.ArgumentParser:
+    """Build argument parser for PPO CLI with PPOConfig defaults."""
+    defaults = PPOConfig()
+    parser = argparse.ArgumentParser(description="Train from-scratch Clash Royale PPO agent")
+    parser.add_argument("--timesteps", type=int, default=defaults.total_timesteps)
+    parser.add_argument("--num-envs", type=int, default=defaults.num_envs)
+    parser.add_argument("--num-steps", type=int, default=defaults.num_steps)
+    parser.add_argument("--lr", type=float, default=defaults.lr)
+    parser.add_argument("--opponent-mode", type=str, default=defaults.opponent_mode)
+    parser.add_argument("--init-ckpt", type=Path, default=defaults.init_ckpt)
+    parser.add_argument("--bc-data", type=Path, default=defaults.bc_data)
+    parser.add_argument("--bc-coef", type=float, default=defaults.bc_coef)
+    parser.add_argument("--ckpt-dir", type=Path, default=defaults.ckpt_dir)
+    parser.add_argument("--log-dir", type=Path, default=defaults.log_dir)
+    parser.add_argument("--seed", type=int, default=defaults.seed)
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
     """CLI entry point for PPO reinforcement learning training."""
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    parser = argparse.ArgumentParser(description="Train from-scratch Clash Royale PPO agent")
-    parser.add_argument("--timesteps", type=int, default=200_000)
-    parser.add_argument("--num-envs", type=int, default=8)
-    parser.add_argument("--num-steps", type=int, default=128)
-    parser.add_argument("--lr", type=float, default=3e-4)
-    parser.add_argument("--opponent-mode", type=str, default="curriculum")
-    parser.add_argument("--init-ckpt", type=Path, default=None)
-    parser.add_argument("--bc-data", type=Path, default=None)
-    parser.add_argument("--bc-coef", type=float, default=0.0)
-    parser.add_argument("--ckpt-dir", type=Path, default=Path("checkpoints"))
-    parser.add_argument("--log-dir", type=Path, default=Path("logs"))
-    parser.add_argument("--seed", type=int, default=42)
-    args = parser.parse_args()
-
+    args = build_parser().parse_args(list(argv) if argv is not None else None)
     run_ppo(
         PPOConfig(
             total_timesteps=args.timesteps,
@@ -111,7 +119,8 @@ def main() -> None:  # pragma: no cover
             seed=args.seed,
         )
     )
+    return 0
 
 
-if __name__ == "__main__":  # pragma: no cover
-    main()
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -4,19 +4,22 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import torch
 
-from src.dashboard.model_loader import ModelBundle
-from src.dashboard.schemas import ArenaFrame, HandCardMeta, SpellFrame, TowerFrame, UnitFrame
-from src.env.cards import CARD_DB, get_card
-from src.env.cr_sim import MATCH_DURATION, OVERTIME_DURATION, ClashRoyaleSimEnv
+from src.env.cards import get_card, get_card_db
+from src.env.sim import MATCH_DURATION, OVERTIME_DURATION, ClashRoyaleSimEnv
 from src.env.sim.constants import DOUBLE_ELIXIR_TIME
-from src.env.sim.types import Observation
-from src.env.state_encoder import UnitSnapshot
-from src.live.vision_extractor import VisionObservation
 from src.model.policy_net import PolicyInputs
 from src.spec import ARENA_W
+
+if TYPE_CHECKING:
+    from src.dashboard.model_loader import ModelBundle
+    from src.dashboard.schemas import ArenaFrame, HandCardMeta, SpellFrame, TowerFrame, UnitFrame
+    from src.env.sim.types import Observation
+    from src.env.state_encoder import UnitSnapshot
+    from src.live.vision_extractor import VisionObservation
 
 LIVE_TANK_MIN_HP: float = 1800.0
 LIVE_SWARM_MAX_HP: float = 450.0
@@ -83,8 +86,9 @@ class WindowStatus:
 def hand_metadata(hand: list[str]) -> list[HandCardMeta]:
     """Build card cost, role, and flying metadata dictionaries for each card in hand."""
     items: list[HandCardMeta] = []
+    db = get_card_db()
     for name in hand:
-        c = CARD_DB.get(name)
+        c = db.get(name)
         if c is None:
             items.append({**FALLBACK_CARD_META, "name": name})
         else:

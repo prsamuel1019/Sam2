@@ -18,4 +18,4 @@ cov:
 	pytest tests/ -q --cov=src --cov-branch --cov-fail-under=95
 
 run:
-	uvicorn src.dashboard.app:app --host 127.0.0.1 --port 8000 --ws-max-size 4096
+	uvicorn src.dashboard.app:create_app --factory --host 127.0.0.1 --port 8000 --ws-max-size 4096

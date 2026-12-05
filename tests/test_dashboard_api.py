@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
 import torch
-from fastapi.testclient import TestClient
 
 from src.dashboard.app import app
 from src.dashboard.frames import _live_unit_meta
@@ -19,6 +19,9 @@ from src.dashboard.state import get_template_dir
 from src.env.cards import PLAYER_DEFAULT_DECK
 from src.env.state_encoder import UnitSnapshot
 from src.model.policy_net import ClashPolicyNet
+
+if TYPE_CHECKING:
+    from fastapi.testclient import TestClient
 
 
 def test_index_status_and_cards(client: TestClient) -> None:
@@ -118,12 +121,14 @@ def test_capture_template_no_error_leak_and_success(
 def test_load_best_model_no_and_with_checkpoint(tmp_path: Path) -> None:
     """Verify load_best_model falls back to blank model and loads priority checkpoints."""
     blank = load_best_model(tmp_path)
-    assert blank.ckpt_name == "untrained_blank" and blank.model.training is False
+    assert blank.ckpt_name == "untrained_blank"
+    assert blank.model.training is False
 
     net = ClashPolicyNet()
     torch.save({"model_state_dict": net.state_dict()}, tmp_path / "bc_best.pt")
     loaded = load_best_model(tmp_path)
-    assert loaded.ckpt_name == "bc_best.pt" and loaded.model.training is False
+    assert loaded.ckpt_name == "bc_best.pt"
+    assert loaded.model.training is False
 
 
 def test_live_unit_meta_labels() -> None:
@@ -137,10 +142,18 @@ def test_live_unit_meta_labels() -> None:
 
 
 def test_get_template_dir() -> None:
-    """Verify get_template_dir dependency returns app.state.template_dir."""
+    """Verify state.py typed app.state accessors return configured directories."""
+    from src.dashboard.state import get_ckpt_dir, get_logs_dir, get_static_dir
+
     mock_req = MagicMock()
     mock_req.app.state.template_dir = Path("data/card_templates")
+    mock_req.app.state.ckpt_dir = Path("checkpoints")
+    mock_req.app.state.static_dir = Path("src/dashboard/static")
+    mock_req.app.state.logs_dir = Path("logs")
     assert get_template_dir(mock_req) == Path("data/card_templates")
+    assert get_ckpt_dir(mock_req) == Path("checkpoints")
+    assert get_static_dir(mock_req) == Path("src/dashboard/static")
+    assert get_logs_dir(mock_req) == Path("logs")
 
 
 def test_charts_allowlist_and_disabled_surfaces(client: TestClient) -> None:
@@ -189,5 +202,6 @@ def test_checkpoint_sha256_mismatch_and_csrf_reset(tmp_path: Path) -> None:
 
     old_tok = security.get_csrf_token()
     new_tok = security.reset_csrf_token()
-    assert new_tok != old_tok and len(new_tok) >= 32
+    assert new_tok != old_tok
+    assert len(new_tok) >= 32
     security._csrf_state["token"] = old_tok

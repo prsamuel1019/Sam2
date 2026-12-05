@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 from src.config import RAW_CARDS_CSV_PATH
 from src.env.build_cards_db import (
@@ -12,6 +12,11 @@ from src.env.build_cards_db import (
     _safe_float,
     build_enriched_database,
 )
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    import pytest
 
 
 def test_safe_float_and_level_fallback() -> None:
@@ -38,4 +43,16 @@ def test_build_enriched_database_roundtrip(tmp_path: Path) -> None:
     assert out_path.exists()
     parsed = json.loads(out_path.read_text(encoding="utf-8"))
     assert len(cards) == len(parsed) >= 100
-    assert "Knight" in parsed and "Little Prince" in parsed
+    assert "Knight" in parsed
+    assert "Little Prince" in parsed
+
+
+def test_build_cards_db_main_cli(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Verify build_cards_db.main builds JSON and returns exit code 0."""
+
+    from src.env import build_cards_db
+
+    out_path = tmp_path / "cards.json"
+    monkeypatch.setattr(build_cards_db, "ENRICHED_CARDS_PATH", out_path)
+    assert build_cards_db.main() == 0
+    assert out_path.exists()

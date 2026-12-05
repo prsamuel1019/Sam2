@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import cv2
 import numpy as np
 
-from src.live.calibration import EmulatorCalibration
 from src.live.vision_constants import (
     HAND_SLOTS,
     HIST_BINS,
@@ -18,6 +17,11 @@ from src.live.vision_constants import (
     TEMPLATE_SIZE,
 )
 from src.live.vision_detectors import crop_slot_artwork
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from src.live.calibration import EmulatorCalibration
 
 
 class TemplateMatcher:

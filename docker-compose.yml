@@ -31,7 +31,7 @@ services:
   dashboard:
     build: .
     user: "10001:10001"
-    command: uvicorn src.dashboard.app:app --host 0.0.0.0 --port 8000 --ws-max-size 4096 --no-proxy-headers
+    command: uvicorn src.dashboard.app:create_app --factory --host 0.0.0.0 --port 8000 --ws-max-size 4096 --no-proxy-headers
     read_only: true
     cap_drop:
       - ALL

@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import re
 import subprocess  # nosec B404 - single audited subprocess boundary
-from collections.abc import Sequence
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 _SAFE_ARG_RE = re.compile(r"^[A-Za-z0-9_./:\\=?:-]{1,260}$")
 SubprocessError = subprocess.SubprocessError
