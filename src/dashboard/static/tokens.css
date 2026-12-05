@@ -1,0 +1,26 @@
+:root {
+  --bg: #090e1a;
+  --panel: #111827;
+  --panel-2: #1e293b;
+  --border: #64748b;
+  --text: #f8fafc;
+  --muted: #cbd5e1;
+  --blue: #60a5fa;
+  --red: #f87171;
+  --gold: #fde047;
+  --green: #22c55e;
+  --focus: #38bdf8;
+}
+
+* {
+  box-sizing: border-box;
+  font-family: "Inter", "Segoe UI", system-ui, sans-serif;
+}
+
+body {
+  margin: 0;
+  background: radial-gradient(circle at top, #172554 0%, var(--bg) 55%);
+  color: var(--text);
+  padding: clamp(8px, 1.5vw, 18px);
+  overflow-x: hidden;
+}

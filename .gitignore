@@ -12,3 +12,4 @@ logs/tb/
 .coverage
 htmlcov/
 runtime/
+node_modules/

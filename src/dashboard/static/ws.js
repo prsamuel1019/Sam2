@@ -39,7 +39,7 @@ export function connectWS() {
 
   ws.onmessage = (ev) => {
     if (appState.paused) return;
-    const frame = JSON.parse(ev.data);
+    const frame = /** @type {import("./types.js").ArenaFrame} */ (JSON.parse(ev.data));
     if (frame.error) {
       showConnectionAlert(`Server notice: ${frame.error}`);
       return;
@@ -85,7 +85,9 @@ export function switchMode(mode) {
   });
   const autoBtn = document.getElementById("autoPlayBtn");
   if (autoBtn) autoBtn.classList.toggle("hidden", !isReal);
-  announceStatus(isReal ? "Switched to Real Clash Royale Mirror mode." : "Switched to AI Simulator Arena mode.");
+  announceStatus(
+    isReal ? "Switched to Real Clash Royale Mirror mode." : "Switched to AI Simulator Arena mode.",
+  );
   connectWS();
 }
 
@@ -106,7 +108,9 @@ export function setAutoPlayState(enabled) {
       JSON.stringify({ action: "set_autoplay", enabled: appState.autoPlay, csrf_token: getCsrfToken() }),
     );
   }
-  announceStatus(appState.autoPlay ? "Live auto-play requested." : "Auto-play disabled; dry-run mode active.");
+  announceStatus(
+    appState.autoPlay ? "Live auto-play requested." : "Auto-play disabled; dry-run mode active.",
+  );
 }
 
 /**

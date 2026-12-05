@@ -1,0 +1,19 @@
+{
+  "name": "clashroyale-rl-dashboard",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "lint": "eslint src/dashboard/static",
+    "format": "prettier --write src/dashboard/static",
+    "format:check": "prettier --check src/dashboard/static"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.0",
+    "eslint": "^9.39.0",
+    "globals": "^16.0.0",
+    "prettier": "^3.6.0",
+    "typescript": "^5.9.0"
+  }
+}

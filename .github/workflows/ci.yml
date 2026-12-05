@@ -61,3 +61,29 @@ jobs:
         uses: gitleaks/gitleaks-action@cb71491b74c5b2a09a3c29d9a4eb405766001b16
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  js-quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install JS dev tools
+        run: npm ci
+
+      - name: TypeScript checkJs
+        run: npm run typecheck
+
+      - name: ESLint static JS
+        run: npm run lint
+
+      - name: Prettier check
+        run: npm run format:check

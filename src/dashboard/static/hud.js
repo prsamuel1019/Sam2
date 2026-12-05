@@ -4,6 +4,15 @@
  */
 
 import { updateArenaSummary, updateHeatmapTable } from "./a11y.js";
+import {
+  chosenCard,
+  chosenSlot,
+  crowns,
+  handSlots,
+  isDoubleElixir,
+  opponentLabel,
+  timeRemaining,
+} from "./frame_view.js";
 import { appState } from "./state.js";
 
 /**
@@ -32,7 +41,7 @@ export function renderDeckSelects(activeDeck) {
 
 /**
  * Render the 4-card hand + next card preview and elixir progressbar.
- * @param {Record<string, any>} frame
+ * @param {import("./types.js").ArenaFrame} frame
  */
 function updateHandDock(frame) {
   const handRow = document.getElementById("handRow");
@@ -45,10 +54,11 @@ function updateHandDock(frame) {
     nextName.textContent = String(frame.next_card || "-");
     nextBox.append(nextLabel, nextName);
 
+    const activeSlot = chosenSlot(frame);
     const nodes = [nextBox];
-    (frame.hand || []).forEach((/** @type {any} */ card, /** @type {number} */ idx) => {
+    handSlots(frame).forEach((card, idx) => {
       const slot = document.createElement("div");
-      slot.className = `card-slot${frame.chosen_slot === idx ? " active-play" : ""}${card.affordable ? "" : " unaffordable"}`;
+      slot.className = `card-slot${activeSlot === idx ? " active-play" : ""}${card.affordable ? "" : " unaffordable"}`;
       const cost = document.createElement("div");
       cost.className = "card-cost";
       cost.textContent = String(card.cost);
@@ -75,13 +85,13 @@ function updateHandDock(frame) {
 
 /**
  * Render card selection confidence meters with role="meter".
- * @param {Record<string, any>} frame
+ * @param {import("./types.js").ArenaFrame} frame
  */
 function updateCardBars(frame) {
   const barsEl = document.getElementById("cardBars");
   if (!barsEl) return;
-  const labels = (frame.hand || []).map((/** @type {any} */ c) => c.name).concat(["WAIT"]);
-  const rows = (frame.card_probs || []).map((/** @type {number} */ p, /** @type {number} */ idx) => {
+  const labels = (frame.hand || []).concat(["WAIT"]);
+  const rows = (frame.card_probs || []).map((p, idx) => {
     const pct = Math.round(p * 100);
     const labelText = String(labels[idx] || `Slot ${idx + 1}`);
     const row = document.createElement("div");
@@ -111,11 +121,12 @@ function updateCardBars(frame) {
 
 /**
  * Append a new non-WAIT play event to #actionLog.
- * @param {Record<string, any>} frame
+ * @param {import("./types.js").ArenaFrame} frame
  */
 function updateActionLog(frame) {
   const logEl = document.getElementById("actionLog");
-  if (!logEl || !frame.chosen_card || frame.chosen_card === "WAIT") return;
+  const card = chosenCard(frame);
+  if (!logEl || card === "WAIT") return;
   const entry = document.createElement("div");
   entry.className = "log-entry";
   if (frame.mode === "real") {
@@ -125,9 +136,11 @@ function updateActionLog(frame) {
     entry.appendChild(tag);
   }
   const cardEl = document.createElement("strong");
-  cardEl.textContent = String(frame.chosen_card);
+  cardEl.textContent = card;
   entry.appendChild(cardEl);
-  entry.appendChild(document.createTextNode(` → (${frame.tile_x}, ${frame.tile_y}) · ${frame.latency_ms} ms`));
+  entry.appendChild(
+    document.createTextNode(` → (${frame.tile_x}, ${frame.tile_y}) · ${frame.latency_ms} ms`),
+  );
   logEl.prepend(entry);
   while (logEl.children.length > 25 && logEl.lastChild) {
     logEl.removeChild(logEl.lastChild);
@@ -136,28 +149,29 @@ function updateActionLog(frame) {
 
 /**
  * Update all HUD indicators, meters, match score, and accessible summaries.
- * @param {Record<string, any>} frame
+ * @param {import("./types.js").ArenaFrame} frame
  */
 export function updateDockAndHUD(frame) {
   const setTxt = (/** @type {string} */ id, /** @type {string} */ val) => {
     const el = document.getElementById(id);
     if (el) el.textContent = val;
   };
-  setTxt("allyCrowns", `BLUE ${frame.ally_crowns || 0}`);
-  setTxt("enemyCrowns", `${frame.enemy_crowns || 0} RED`);
-  setTxt("oppBadge", frame.mode === "real" ? "LIVE" : String(frame.opponent || "sim"));
+  const [allyCrowns, enemyCrowns] = crowns(frame);
+  setTxt("allyCrowns", `BLUE ${allyCrowns}`);
+  setTxt("enemyCrowns", `${enemyCrowns} RED`);
+  setTxt("oppBadge", opponentLabel(frame));
   setTxt("ckptName", frame.checkpoint || "-");
   setTxt("paramCount", frame.param_count ? Number(frame.param_count).toLocaleString() : "-");
   setTxt("latencyMs", `${frame.latency_ms ?? "-"} ms`);
 
-  const rem = Math.max(0, Math.round(180 - (frame.match_time || 0)));
+  const rem = timeRemaining(frame);
   const mins = Math.floor(rem / 60);
   const secs = String(rem % 60).padStart(2, "0");
   setTxt("matchTimer", `${mins}:${secs}`);
   const dblEl = document.getElementById("doubleBadge");
-  if (dblEl) dblEl.classList.toggle("visible", Boolean(frame.double_elixir));
+  if (dblEl) dblEl.classList.toggle("visible", isDoubleElixir(frame));
 
-  if (frame.winner !== null && frame.winner !== undefined) {
+  if (frame.winner !== undefined && frame.winner >= -1) {
     const key = `${frame.match_time}-${frame.winner}`;
     if (appState.lastWinnerSent !== key) {
       appState.lastWinnerSent = key;

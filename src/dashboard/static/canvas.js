@@ -4,6 +4,7 @@
  * Includes color-blind shape cues: Ally = Circle, Enemy = Diamond.
  */
 
+import { chosenCard, isAlly, isKing } from "./frame_view.js";
 import { reducedMotionQuery } from "./state.js";
 
 const COLS = 18;
@@ -61,16 +62,16 @@ function drawHeatmapOverlay(ctx, heatmap, cellW, cellH) {
 /**
  * Render one Princess or King tower with HP bar.
  * @param {CanvasRenderingContext2D} ctx
- * @param {{x: number, y: number, side: number, is_king: boolean, hp: number, max_hp: number}} tower
+ * @param {import("./types.js").TowerFrame} tower
  * @param {number} cellW
  * @param {number} cellH
  */
 function drawTower(ctx, tower, cellW, cellH) {
   const px = tower.x * cellW;
   const py = tower.y * cellH;
-  const size = tower.is_king ? cellW * 2.2 : cellW * 1.7;
-  const isAlly = tower.side === 0;
-  ctx.fillStyle = tower.hp > 0 ? (isAlly ? "#2563eb" : "#dc2626") : "#334155";
+  const size = isKing(tower) ? cellW * 2.2 : cellW * 1.7;
+  const ally = isAlly(tower);
+  ctx.fillStyle = tower.hp > 0 ? (ally ? "#2563eb" : "#dc2626") : "#334155";
   ctx.strokeStyle = "#f8fafc";
   ctx.lineWidth = 2;
   ctx.beginPath();
@@ -83,7 +84,7 @@ function drawTower(ctx, tower, cellW, cellH) {
   const barW = size + 6;
   ctx.fillStyle = "#0f172a";
   ctx.fillRect(px - barW / 2, py - size / 2 - 8, barW, 5);
-  ctx.fillStyle = isAlly ? "#60a5fa" : "#f87171";
+  ctx.fillStyle = ally ? "#60a5fa" : "#f87171";
   ctx.fillRect(px - barW / 2, py - size / 2 - 8, barW * pct, 5);
 }
 
@@ -104,7 +105,7 @@ function roleGlyph(role) {
 /**
  * Draw color-blind accessible unit marker (Circle for Ally, Diamond for Enemy).
  * @param {CanvasRenderingContext2D} ctx
- * @param {Record<string, any>} unit
+ * @param {import("./types.js").UnitFrame} unit
  * @param {number} cellW
  * @param {number} cellH
  */
@@ -112,12 +113,12 @@ function drawUnit(ctx, unit, cellW, cellH) {
   const px = unit.x * cellW;
   const py = unit.y * cellH;
   const rad = unit.role === "tank" || unit.role === "win_con" ? 8.5 : 6.5;
-  const isAlly = unit.side === 0;
-  ctx.fillStyle = isAlly ? "#3b82f6" : "#ef4444";
+  const ally = isAlly(unit);
+  ctx.fillStyle = ally ? "#3b82f6" : "#ef4444";
   ctx.strokeStyle = unit.is_flying ? "#fde047" : "#ffffff";
   ctx.lineWidth = unit.is_flying ? 2.2 : 1.3;
   ctx.beginPath();
-  if (isAlly) {
+  if (ally) {
     ctx.arc(px, py, rad, 0, Math.PI * 2);
   } else {
     ctx.moveTo(px, py - rad - 1);
@@ -138,7 +139,7 @@ function drawUnit(ctx, unit, cellW, cellH) {
 
 /**
  * Render the complete 18x32 arena frame onto #arenaCanvas.
- * @param {Record<string, any>} frame
+ * @param {import("./types.js").ArenaFrame} frame
  * @param {boolean} showHeatmap
  */
 export function drawArena(frame, showHeatmap) {
@@ -154,10 +155,11 @@ export function drawArena(frame, showHeatmap) {
   if (showHeatmap && frame.heatmap) {
     drawHeatmapOverlay(ctx, frame.heatmap, cellW, cellH);
   }
-  (frame.towers || []).forEach((/** @type {any} */ t) => drawTower(ctx, t, cellW, cellH));
-  (frame.units || []).forEach((/** @type {any} */ u) => drawUnit(ctx, u, cellW, cellH));
+  (frame.towers || []).forEach((t) => drawTower(ctx, t, cellW, cellH));
+  (frame.units || []).forEach((u) => drawUnit(ctx, u, cellW, cellH));
 
-  if (frame.chosen_card && frame.chosen_card !== "WAIT" && frame.tile_x >= 0) {
+  const card = chosenCard(frame);
+  if (card !== "WAIT" && frame.tile_x !== undefined && frame.tile_y !== undefined && frame.tile_x >= 0) {
     const tx = (frame.tile_x + 0.5) * cellW;
     const ty = (frame.tile_y + 0.5) * cellH;
     const pulse = reducedMotionQuery.matches ? 1 : 0.7 + 0.3 * Math.sin(Date.now() / 120);

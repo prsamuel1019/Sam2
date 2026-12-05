@@ -1,191 +1,280 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="color-scheme" content="dark" />
-  <meta name="csrf-token" content="" />
-  <meta name="description" content="Accessible real-time Clash Royale Deep Learning agent dashboard with 18x32 spatial placement heatmap and telemetry." />
-  <title>ClashRoyale-RL — Tactical Arena Dashboard</title>
-  <link rel="stylesheet" href="/static/styles.css?v=7" />
-</head>
-<body>
-  <a href="#main-content" class="skip-link">Skip to main content</a>
-  <noscript>
-    <p class="panel">JavaScript is required to stream live Clash Royale telemetry, arena state, and placement heatmaps.</p>
-  </noscript>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="csrf-token" content="" />
+    <meta
+      name="description"
+      content="Accessible real-time Clash Royale Deep Learning agent dashboard with 18x32 spatial placement heatmap and telemetry."
+    />
+    <title>ClashRoyale-RL — Tactical Arena Dashboard</title>
+    <link rel="stylesheet" href="/static/styles.css?v=7" />
+  </head>
+  <body>
+    <a href="#main-content" class="skip-link">Skip to main content</a>
+    <noscript>
+      <p class="panel">
+        JavaScript is required to stream live Clash Royale telemetry, arena state, and placement heatmaps.
+      </p>
+    </noscript>
 
-  <header class="topbar">
-    <div class="brand">
-      <h1 id="main-heading" tabindex="-1"><span class="badge">PS-AI-02</span> ClashRoyale-RL — Live Tactical Arena &amp; War Room</h1>
-      <p class="sub">From-Scratch 690K Actor-Critic (ppo_best.pt) · Supports All 110 Cards · Real-Time 18×32 Placement Heatmap</p>
-    </div>
-
-    <div class="tabs" role="tablist" aria-label="Dashboard Modes">
-      <button id="tabReal" type="button" class="tab-btn" role="tab" aria-selected="false" aria-controls="panelReal" tabindex="-1">Real Clash Royale Mirror</button>
-      <button id="tabSim" type="button" class="tab-btn" role="tab" aria-selected="true" aria-controls="panelSim" tabindex="0">AI Simulator Arena</button>
-    </div>
-
-    <div class="controls" role="toolbar" aria-label="Playback and Agent Controls">
-      <button id="pauseBtn" type="button" aria-pressed="false">Pause</button>
-      <button id="autoPlayBtn" type="button" class="autoplay-off hidden" aria-pressed="false">Enable Auto-Play (Dry-Run)</button>
-      <span id="oppSelectWrap">
-        <label class="visually-hidden" for="oppSelect">Opponent Strategy</label>
-        <select id="oppSelect">
-          <option value="curriculum">Opponent: Mixed + Self-Play</option>
-          <option value="self_play">Opponent: AI Self-Play</option>
-          <option value="bridge_spam">Opponent: Bridge Spam</option>
-          <option value="heavy_push">Opponent: Heavy Beatdown</option>
-          <option value="balanced">Opponent: Balanced</option>
-        </select>
-      </span>
-      <span id="speedSelectWrap">
-        <label class="visually-hidden" for="speedSelect">Simulation Speed</label>
-        <select id="speedSelect">
-          <option value="1.0">Speed: 1.0x</option>
-          <option value="2.0">Speed: 2.0x</option>
-          <option value="0.5">Speed: 0.5x</option>
-        </select>
-      </span>
-      <button id="heatmapBtn" type="button" class="toggle-on" aria-pressed="true">Heatmap: ON</button>
-      <button id="reconnectBtn" type="button" class="primary">Reconnect</button>
-    </div>
-  </header>
-
-  <main id="main-content" class="layout" tabindex="-1">
-    <div class="status-banners">
-      <div id="statusMsg" class="visually-hidden" role="status" aria-live="polite"></div>
-      <div id="wsAnnounce" class="visually-hidden" role="status" aria-live="polite"></div>
-      <div id="arenaSummary" class="visually-hidden" aria-live="polite"></div>
-      <div id="wsAlert" class="ws-alert hidden" role="alert" aria-live="assertive">
-        <span id="wsAlertText">Connection lost</span>
-        <button id="wsRetryBtn" type="button" class="primary">Retry Connection</button>
-      </div>
-
-      <details class="shortcuts-help panel">
-        <summary>Keyboard Shortcuts &amp; Color-Blind Legend</summary>
-        <p class="mode-desc">
-          <strong>Alt+P</strong> Pause/Resume · <strong>Alt+H</strong> Toggle Heatmap ·
-          <strong>ArrowLeft/ArrowRight</strong> Focus Mode Tabs (<strong>Enter/Space</strong> to activate) ·
-          <strong>Shapes:</strong> Ally units = Circle (●), Enemy units = Diamond (◆).
+    <header class="topbar">
+      <div class="brand">
+        <h1 id="main-heading" tabindex="-1">
+          <span class="badge">PS-AI-02</span> ClashRoyale-RL — Live Tactical Arena &amp; War Room
+        </h1>
+        <p class="sub">
+          From-Scratch 690K Actor-Critic (ppo_best.pt) · Supports All 110 Cards · Real-Time 18×32 Placement
+          Heatmap
         </p>
-      </details>
+      </div>
 
-      <section id="panelReal" class="panel mode-panel" role="tabpanel" aria-labelledby="tabReal" tabindex="0" hidden>
-        <h2>Real Clash Royale Mirror &amp; Card CV Calibration</h2>
-        <div class="teach-row" id="teachRow">
-          <span>Card CV Calibration:</span>
-          <label class="visually-hidden" for="teachSlot">Hand Slot</label>
-          <select id="teachSlot">
-            <option value="0">Slot 1</option>
-            <option value="1">Slot 2</option>
-            <option value="2">Slot 3</option>
-            <option value="3">Slot 4</option>
+      <div class="tabs" role="tablist" aria-label="Dashboard Modes">
+        <button
+          id="tabReal"
+          type="button"
+          class="tab-btn"
+          role="tab"
+          aria-selected="false"
+          aria-controls="panelReal"
+          tabindex="-1"
+        >
+          Real Clash Royale Mirror
+        </button>
+        <button
+          id="tabSim"
+          type="button"
+          class="tab-btn"
+          role="tab"
+          aria-selected="true"
+          aria-controls="panelSim"
+          tabindex="0"
+        >
+          AI Simulator Arena
+        </button>
+      </div>
+
+      <div class="controls" role="toolbar" aria-label="Playback and Agent Controls">
+        <button id="pauseBtn" type="button" aria-pressed="false">Pause</button>
+        <button id="autoPlayBtn" type="button" class="autoplay-off hidden" aria-pressed="false">
+          Enable Auto-Play (Dry-Run)
+        </button>
+        <span id="oppSelectWrap">
+          <label class="visually-hidden" for="oppSelect">Opponent Strategy</label>
+          <select id="oppSelect">
+            <option value="curriculum">Opponent: Mixed + Self-Play</option>
+            <option value="self_play">Opponent: AI Self-Play</option>
+            <option value="bridge_spam">Opponent: Bridge Spam</option>
+            <option value="heavy_push">Opponent: Heavy Beatdown</option>
+            <option value="balanced">Opponent: Balanced</option>
           </select>
-          <label class="visually-hidden" for="teachCard">Card Name</label>
-          <select id="teachCard"></select>
-          <button id="teachBtn" type="button">Save Card Template</button>
-          <span id="teachStatus" aria-live="polite"></span>
-        </div>
-      </section>
-      <section id="panelSim" class="panel mode-panel" role="tabpanel" aria-labelledby="tabSim" tabindex="0">
-        <h2>AI Simulator Arena</h2>
-        <p class="mode-desc">Streaming live headless 18×32 simulator matches with card confidence and placement heatmaps.</p>
-      </section>
-    </div>
-
-    <section class="phone-frame" aria-labelledby="arenaHeading">
-      <h2 id="arenaHeading" class="visually-hidden">Tactical Arena Viewport</h2>
-      <div class="arena-hud-top">
-        <div class="crown-box">
-          <span class="crown-ally" id="allyCrowns">BLUE 0</span>
-          <span class="hud-sep">vs</span>
-          <span class="crown-enemy" id="enemyCrowns">0 RED</span>
-          <span id="oppBadge" class="opp-badge">sim</span>
-        </div>
-        <div class="timer-box">
-          <div id="matchTimer">03:00</div>
-          <div id="doubleBadge" class="double-elixir">2x ELIXIR</div>
-        </div>
+        </span>
+        <span id="speedSelectWrap">
+          <label class="visually-hidden" for="speedSelect">Simulation Speed</label>
+          <select id="speedSelect">
+            <option value="1.0">Speed: 1.0x</option>
+            <option value="2.0">Speed: 2.0x</option>
+            <option value="0.5">Speed: 0.5x</option>
+          </select>
+        </span>
+        <button id="heatmapBtn" type="button" class="toggle-on" aria-pressed="true">Heatmap: ON</button>
+        <button id="reconnectBtn" type="button" class="primary">Reconnect</button>
       </div>
+    </header>
 
-      <canvas id="arenaCanvas" width="360" height="640" role="img" aria-labelledby="arenaHeading" aria-describedby="arenaSummary"></canvas>
+    <main id="main-content" class="layout" tabindex="-1">
+      <div class="status-banners">
+        <div id="statusMsg" class="visually-hidden" role="status" aria-live="polite"></div>
+        <div id="wsAnnounce" class="visually-hidden" role="status" aria-live="polite"></div>
+        <div id="arenaSummary" class="visually-hidden" aria-live="polite"></div>
+        <div id="wsAlert" class="ws-alert hidden" role="alert" aria-live="assertive">
+          <span id="wsAlertText">Connection lost</span>
+          <button id="wsRetryBtn" type="button" class="primary">Retry Connection</button>
+        </div>
 
-      <div class="hand-dock">
-        <div class="hand-row" id="handRow"></div>
-        <div class="elixir-wrap">
-          <div class="elixir-drop" id="elixirNum" aria-hidden="true">5</div>
-          <div class="elixir-track" id="elixirTrack" role="progressbar" aria-label="Elixir Bar" aria-valuemin="0" aria-valuemax="10" aria-valuenow="5" aria-valuetext="5.0 of 10 elixir">
-            <div class="elixir-fill" id="elixirBar"></div>
+        <details class="shortcuts-help panel">
+          <summary>Keyboard Shortcuts &amp; Color-Blind Legend</summary>
+          <p class="mode-desc">
+            <strong>Alt+P</strong> Pause/Resume · <strong>Alt+H</strong> Toggle Heatmap ·
+            <strong>ArrowLeft/ArrowRight</strong> Focus Mode Tabs (<strong>Enter/Space</strong> to activate) ·
+            <strong>Shapes:</strong> Ally units = Circle (●), Enemy units = Diamond (◆).
+          </p>
+        </details>
+
+        <section
+          id="panelReal"
+          class="panel mode-panel"
+          role="tabpanel"
+          aria-labelledby="tabReal"
+          tabindex="0"
+          hidden
+        >
+          <h2>Real Clash Royale Mirror &amp; Card CV Calibration</h2>
+          <div class="teach-row" id="teachRow">
+            <span>Card CV Calibration:</span>
+            <label class="visually-hidden" for="teachSlot">Hand Slot</label>
+            <select id="teachSlot">
+              <option value="0">Slot 1</option>
+              <option value="1">Slot 2</option>
+              <option value="2">Slot 3</option>
+              <option value="3">Slot 4</option>
+            </select>
+            <label class="visually-hidden" for="teachCard">Card Name</label>
+            <select id="teachCard"></select>
+            <button id="teachBtn" type="button">Save Card Template</button>
+            <span id="teachStatus" aria-live="polite"></span>
           </div>
-        </div>
-      </div>
-
-      <details class="heatmap-table-wrap">
-        <summary>Top 5 Heatmap Tiles (Accessible Table)</summary>
-        <table>
-          <caption>Highest-probability deployment tiles for current step</caption>
-          <thead>
-            <tr><th scope="col">Rank</th><th scope="col">Tile (x, y)</th><th scope="col">Prob</th></tr>
-          </thead>
-          <tbody id="heatmapTableBody">
-            <tr><td colspan="3">Waiting for stream…</td></tr>
-          </tbody>
-        </table>
-      </details>
-    </section>
-
-    <div class="right-col">
-      <section class="panel" aria-labelledby="telemetryHeading">
-        <h2 id="telemetryHeading" class="visually-hidden">Model Telemetry</h2>
-        <div class="kpi-grid">
-          <div class="kpi"><div class="k">Checkpoint</div><div class="v" id="ckptName">-</div></div>
-          <div class="kpi"><div class="k">Model Params</div><div class="v" id="paramCount">-</div></div>
-          <div class="kpi"><div class="k">Inference Speed</div><div class="v" id="latencyMs">-</div></div>
-          <div class="kpi"><div class="k">Compute Device</div><div class="v" id="deviceName">-</div></div>
-          <div class="kpi"><div class="k">Match Record</div><div class="v" id="liveRecord">0 - 0</div></div>
-        </div>
-      </section>
-
-      <section class="panel" aria-labelledby="deckHeading">
-        <div class="panel-header">
-          <h2 id="deckHeading">Active 8-Card Deck (All 110 Cards Supported)</h2>
-          <div class="deck-actions">
-            <button id="resetDeckBtn" type="button">Starter 8 Default</button>
-            <button id="saveDeckBtn" type="button" class="primary">Apply Deck</button>
-          </div>
-        </div>
-        <div class="deck-grid" id="deckGrid"></div>
-      </section>
-
-      <div class="mid-grid">
-        <section class="panel" aria-labelledby="confHeading">
-          <h2 id="confHeading">Card Selection Confidence</h2>
-          <div id="cardBars"></div>
         </section>
-        <section class="panel" aria-labelledby="logHeading">
-          <h2 id="logHeading">Live Tactical Decision Log</h2>
-          <div class="action-log" id="actionLog" role="region" aria-labelledby="logHeading" tabindex="0"></div>
+        <section id="panelSim" class="panel mode-panel" role="tabpanel" aria-labelledby="tabSim" tabindex="0">
+          <h2>AI Simulator Arena</h2>
+          <p class="mode-desc">
+            Streaming live headless 18×32 simulator matches with card confidence and placement heatmaps.
+          </p>
         </section>
       </div>
 
-      <section class="panel" aria-labelledby="benchHeading">
-        <h2 id="benchHeading">Proof of Learning &amp; Baseline Benchmarks</h2>
-        <div class="charts-grid" id="chartsBox"></div>
-        <div id="baselineTableBox"></div>
+      <section class="phone-frame" aria-labelledby="arenaHeading">
+        <h2 id="arenaHeading" class="visually-hidden">Tactical Arena Viewport</h2>
+        <div class="arena-hud-top">
+          <div class="crown-box">
+            <span class="crown-ally" id="allyCrowns">BLUE 0</span>
+            <span class="hud-sep">vs</span>
+            <span class="crown-enemy" id="enemyCrowns">0 RED</span>
+            <span id="oppBadge" class="opp-badge">sim</span>
+          </div>
+          <div class="timer-box">
+            <div id="matchTimer">03:00</div>
+            <div id="doubleBadge" class="double-elixir">2x ELIXIR</div>
+          </div>
+        </div>
+
+        <canvas
+          id="arenaCanvas"
+          width="360"
+          height="640"
+          role="img"
+          aria-labelledby="arenaHeading"
+          aria-describedby="arenaSummary"
+        ></canvas>
+
+        <div class="hand-dock">
+          <div class="hand-row" id="handRow"></div>
+          <div class="elixir-wrap">
+            <div class="elixir-drop" id="elixirNum" aria-hidden="true">5</div>
+            <div
+              class="elixir-track"
+              id="elixirTrack"
+              role="progressbar"
+              aria-label="Elixir Bar"
+              aria-valuemin="0"
+              aria-valuemax="10"
+              aria-valuenow="5"
+              aria-valuetext="5.0 of 10 elixir"
+            >
+              <div class="elixir-fill" id="elixirBar"></div>
+            </div>
+          </div>
+        </div>
+
+        <details class="heatmap-table-wrap">
+          <summary>Top 5 Heatmap Tiles (Accessible Table)</summary>
+          <table>
+            <caption>
+              Highest-probability deployment tiles for current step
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Rank</th>
+                <th scope="col">Tile (x, y)</th>
+                <th scope="col">Prob</th>
+              </tr>
+            </thead>
+            <tbody id="heatmapTableBody">
+              <tr>
+                <td colspan="3">Waiting for stream…</td>
+              </tr>
+            </tbody>
+          </table>
+        </details>
       </section>
-    </div>
-  </main>
 
-  <dialog id="autoplayDialog" aria-labelledby="autoplayDialogTitle" aria-describedby="autoplayDialogDesc">
-    <h2 id="autoplayDialogTitle">Enable Live Auto-Play Control?</h2>
-    <p id="autoplayDialogDesc">Auto-Play sends live Win32 or ADB clicks to your Clash Royale window. Only enable this during Training Camp or Friendly Battles (requires server ALLOW_LIVE_CONTROL=1).</p>
-    <div class="dialog-actions">
-      <button id="autoplayCancelBtn" type="button">Cancel</button>
-      <button id="autoplayConfirmBtn" type="button" class="primary">Enable Live Control</button>
-    </div>
-  </dialog>
+      <div class="right-col">
+        <section class="panel" aria-labelledby="telemetryHeading">
+          <h2 id="telemetryHeading" class="visually-hidden">Model Telemetry</h2>
+          <div class="kpi-grid">
+            <div class="kpi">
+              <div class="k">Checkpoint</div>
+              <div class="v" id="ckptName">-</div>
+            </div>
+            <div class="kpi">
+              <div class="k">Model Params</div>
+              <div class="v" id="paramCount">-</div>
+            </div>
+            <div class="kpi">
+              <div class="k">Inference Speed</div>
+              <div class="v" id="latencyMs">-</div>
+            </div>
+            <div class="kpi">
+              <div class="k">Compute Device</div>
+              <div class="v" id="deviceName">-</div>
+            </div>
+            <div class="kpi">
+              <div class="k">Match Record</div>
+              <div class="v" id="liveRecord">0 - 0</div>
+            </div>
+          </div>
+        </section>
 
-  <script type="module" src="/static/main.js?v=7"></script>
-</body>
+        <section class="panel" aria-labelledby="deckHeading">
+          <div class="panel-header">
+            <h2 id="deckHeading">Active 8-Card Deck (All 110 Cards Supported)</h2>
+            <div class="deck-actions">
+              <button id="resetDeckBtn" type="button">Starter 8 Default</button>
+              <button id="saveDeckBtn" type="button" class="primary">Apply Deck</button>
+            </div>
+          </div>
+          <div class="deck-grid" id="deckGrid"></div>
+        </section>
+
+        <div class="mid-grid">
+          <section class="panel" aria-labelledby="confHeading">
+            <h2 id="confHeading">Card Selection Confidence</h2>
+            <div id="cardBars"></div>
+          </section>
+          <section class="panel" aria-labelledby="logHeading">
+            <h2 id="logHeading">Live Tactical Decision Log</h2>
+            <div
+              class="action-log"
+              id="actionLog"
+              role="region"
+              aria-labelledby="logHeading"
+              tabindex="0"
+            ></div>
+          </section>
+        </div>
+
+        <section class="panel" aria-labelledby="benchHeading">
+          <h2 id="benchHeading">Proof of Learning &amp; Baseline Benchmarks</h2>
+          <div class="charts-grid" id="chartsBox"></div>
+          <div id="baselineTableBox"></div>
+        </section>
+      </div>
+    </main>
+
+    <dialog id="autoplayDialog" aria-labelledby="autoplayDialogTitle" aria-describedby="autoplayDialogDesc">
+      <h2 id="autoplayDialogTitle">Enable Live Auto-Play Control?</h2>
+      <p id="autoplayDialogDesc">
+        Auto-Play sends live Win32 or ADB clicks to your Clash Royale window. Only enable this during Training
+        Camp or Friendly Battles (requires server ALLOW_LIVE_CONTROL=1).
+      </p>
+      <div class="dialog-actions">
+        <button id="autoplayCancelBtn" type="button">Cancel</button>
+        <button id="autoplayConfirmBtn" type="button" class="primary">Enable Live Control</button>
+      </div>
+    </dialog>
+
+    <script type="module" src="/static/main.js?v=7"></script>
+  </body>
 </html>

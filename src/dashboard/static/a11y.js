@@ -4,6 +4,7 @@
  * accessible heatmap table, manual tab activation, shortcuts, and modal trap.
  */
 
+import { chosenCard, crowns, isAlly } from "./frame_view.js";
 import { appState } from "./state.js";
 
 const SUMMARY_INTERVAL_MS = 2000;
@@ -23,7 +24,7 @@ export function announceStatus(message) {
 
 /**
  * Update the throttled screen-reader summary of the tactical arena (<= 1 per 2s).
- * @param {Record<string, any>} frame
+ * @param {import("./types.js").ArenaFrame} frame
  */
 export function updateArenaSummary(frame) {
   const now = performance.now();
@@ -31,12 +32,14 @@ export function updateArenaSummary(frame) {
   appState.lastSummaryTs = now;
   const el = document.getElementById("arenaSummary");
   if (!el) return;
-  const ally = (frame.units || []).filter((/** @type {any} */ u) => u.side === 0).length;
-  const enemy = (frame.units || []).filter((/** @type {any} */ u) => u.side === 1).length;
-  const action = frame.chosen_card || "Wait";
+  const units = frame.units || [];
+  const ally = units.filter((u) => isAlly(u)).length;
+  const enemy = units.filter((u) => !isAlly(u)).length;
+  const [allyCrowns, enemyCrowns] = crowns(frame);
+  const action = chosenCard(frame);
   el.textContent =
     `Elixir ${Number(frame.elixir || 0).toFixed(1)}, ` +
-    `Crowns ${frame.ally_crowns || 0} to ${frame.enemy_crowns || 0}, ` +
+    `Crowns ${allyCrowns} to ${enemyCrowns}, ` +
     `Units ${ally} ally vs ${enemy} enemy, Action ${action}.`;
 }
 
@@ -83,14 +86,13 @@ export function updateHeatmapTable(heatmap) {
  * @param {(mode: "sim" | "real") => void} onActivateMode
  */
 export function bindTabKeyboardNav(onActivateMode) {
-  const tabs = /** @type {HTMLButtonElement[]} */ (
-    Array.from(document.querySelectorAll('[role="tab"]'))
-  );
+  const tabs = /** @type {HTMLButtonElement[]} */ (Array.from(document.querySelectorAll('[role="tab"]')));
   tabs.forEach((tab, idx) => {
     tab.addEventListener("keydown", (ev) => {
       if (ev.key === "ArrowRight" || ev.key === "ArrowLeft") {
         ev.preventDefault();
-        const nextIdx = ev.key === "ArrowRight" ? (idx + 1) % tabs.length : (idx - 1 + tabs.length) % tabs.length;
+        const nextIdx =
+          ev.key === "ArrowRight" ? (idx + 1) % tabs.length : (idx - 1 + tabs.length) % tabs.length;
         tabs[nextIdx].focus();
       } else if (ev.key === "Home") {
         ev.preventDefault();

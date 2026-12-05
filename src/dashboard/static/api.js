@@ -9,16 +9,17 @@ import { appState, getCsrfToken } from "./state.js";
 
 /**
  * Fetch JSON with error handling and screen-reader status feedback.
+ * @template T
  * @param {string} url
  * @param {RequestInit} [options]
- * @returns {Promise<any>}
+ * @returns {Promise<T>}
  */
 async function fetchJson(url, options) {
   const resp = await fetch(url, options);
   if (!resp.ok) {
     throw new Error(`HTTP ${resp.status} for ${url}`);
   }
-  return resp.json();
+  return /** @type {Promise<T>} */ (resp.json());
 }
 
 /**
@@ -57,7 +58,7 @@ function makeCell(tag, text, scope) {
 
 /**
  * Render baseline comparison metrics into #baselineTableBox using safe DOM nodes.
- * @param {Record<string, any> | Array<Record<string, any>>} evalData
+ * @param {Record<string, import("./types.js").BaselineEntry> | import("./types.js").BaselineEntry[]} evalData
  */
 function renderBaselineTable(evalData) {
   const tableBox = document.getElementById("baselineTableBox");
@@ -72,6 +73,7 @@ function renderBaselineTable(evalData) {
   });
   thead.appendChild(headRow);
   const tbody = document.createElement("tbody");
+  /** @type {Array<[string, import("./types.js").BaselineEntry]>} */
   const rows = Array.isArray(evalData)
     ? evalData.map((s) => [String(s.name || ""), s])
     : Object.entries(evalData);
@@ -93,7 +95,7 @@ function renderBaselineTable(evalData) {
  */
 export async function loadStatus() {
   try {
-    const s = await fetchJson("/api/status");
+    const s = /** @type {import("./types.js").StatusResponse} */ (await fetchJson("/api/status"));
     const ckptEl = document.getElementById("ckptName");
     const paramEl = document.getElementById("paramCount");
     const devEl = document.getElementById("deviceName");
@@ -105,10 +107,20 @@ export async function loadStatus() {
     if (box) {
       box.replaceChildren();
       if (s.has_training_curves || s.charts?.training_curves) {
-        appendChartFigure(box, "/api/charts/training_curves", "PPO Win Rate & Loss Curves", "Training curves chart");
+        appendChartFigure(
+          box,
+          "/api/charts/training_curves",
+          "PPO Win Rate & Loss Curves",
+          "Training curves chart",
+        );
       }
       if (s.has_baseline_chart || s.charts?.baseline_comparison) {
-        appendChartFigure(box, "/api/charts/baseline_comparison", "Baseline Win Rate Comparison", "Baseline comparison chart");
+        appendChartFigure(
+          box,
+          "/api/charts/baseline_comparison",
+          "Baseline Win Rate Comparison",
+          "Baseline comparison chart",
+        );
       }
     }
     const baseData = s.baselines || s.baseline_eval;
@@ -126,7 +138,7 @@ export async function loadStatus() {
  */
 export async function loadDeckPicker() {
   try {
-    const data = await fetchJson("/api/cards");
+    const data = /** @type {import("./types.js").CardsResponse} */ (await fetchJson("/api/cards"));
     appState.allCards = data.cards || [];
     appState.defaultDeck = data.default_deck || [];
     renderDeckSelects(data.active_deck || appState.defaultDeck);
@@ -157,11 +169,13 @@ export async function saveDeck(onDeckUpdated) {
     if (sel) deck.push(sel.value);
   }
   try {
-    const res = await fetchJson("/api/deck", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-CSRF-Token": getCsrfToken() },
-      body: JSON.stringify({ deck }),
-    });
+    const res = /** @type {import("./types.js").ApiMutationResponse} */ (
+      await fetchJson("/api/deck", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-CSRF-Token": getCsrfToken() },
+        body: JSON.stringify({ deck }),
+      })
+    );
     if (res.status === "ok") {
       announceStatus("Active 8-card deck updated.");
       onDeckUpdated();
@@ -196,11 +210,13 @@ export async function teachSlotCard() {
   if (!slotEl || !cardEl) return;
   if (statusEl) statusEl.textContent = "Capturing…";
   try {
-    const res = await fetchJson("/api/capture_template", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-CSRF-Token": getCsrfToken() },
-      body: JSON.stringify({ slot: Number(slotEl.value), card_name: cardEl.value }),
-    });
+    const res = /** @type {import("./types.js").ApiMutationResponse} */ (
+      await fetchJson("/api/capture_template", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-CSRF-Token": getCsrfToken() },
+        body: JSON.stringify({ slot: Number(slotEl.value), card_name: cardEl.value }),
+      })
+    );
     const msg = res.status === "ok" ? `Saved ${res.card_name}` : res.error || "Capture failed";
     if (statusEl) statusEl.textContent = msg;
     announceStatus(msg);

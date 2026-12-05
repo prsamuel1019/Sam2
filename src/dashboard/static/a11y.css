@@ -1,0 +1,80 @@
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 8px;
+  background: #1d4ed8;
+  color: #ffffff;
+  padding: 8px 14px;
+  border-radius: 6px;
+  font-weight: 700;
+  z-index: 100;
+}
+
+.skip-link:focus {
+  left: 16px;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+[hidden],
+.hidden {
+  display: none !important;
+}
+
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --border: #94a3b8;
+    --muted: #f8fafc;
+    --focus: #7dd3fc;
+  }
+  .panel,
+  select,
+  button {
+    border-width: 2px;
+  }
+}
+
+@media (forced-colors: active) {
+  .panel,
+  .kpi,
+  .tab-btn,
+  select,
+  button,
+  .ws-alert {
+    border: 1px solid ButtonText;
+    forced-color-adjust: auto;
+  }
+  .tab-btn[aria-selected="true"],
+  button.primary {
+    border: 2px solid Highlight;
+  }
+  :focus-visible {
+    outline: 3px solid Highlight;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
