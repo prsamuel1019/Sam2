@@ -62,8 +62,10 @@ def _window_priority(title: str) -> int:
 class _TitleReader(Protocol):
     """Minimal user32 protocol for reading Win32 window titles."""
 
-    def GetWindowTextLengthW(self, hwnd: int) -> int: ...  # noqa: N802
-    def GetWindowTextW(self, hwnd: int, buf: ctypes.Array[ctypes.c_wchar], max_count: int) -> int: ...  # noqa: N802
+    def GetWindowTextLengthW(self, hwnd: int) -> int: ...  # noqa: N802 — Win32 API mandates PascalCase method names
+    def GetWindowTextW(  # noqa: N802 — Win32 API mandates PascalCase method names
+        self, hwnd: int, buf: ctypes.Array[ctypes.c_wchar], max_count: int
+    ) -> int: ...
 
 
 def _read_window_title(user32: _TitleReader, hwnd: int) -> str:

@@ -16,7 +16,7 @@ from fastapi.staticfiles import StaticFiles
 
 from src.config import CKPT_DIR, LOGS_DIR, STATIC_DIR, TEMPLATE_DIR, Settings
 from src.dashboard.routes import router as api_router
-from src.dashboard.security import CSRF_TOKEN, add_security_headers
+from src.dashboard.security import add_security_headers, get_csrf_token
 from src.dashboard.state import DeckStore
 from src.dashboard.streaming import router as ws_router
 
@@ -51,7 +51,7 @@ def create_app() -> FastAPI:
     application.state.logs_dir = LOGS_DIR
     application.state.ckpt_dir = CKPT_DIR
     application.state.template_dir = TEMPLATE_DIR
-    application.state.csrf_token = CSRF_TOKEN
+    application.state.csrf_token = get_csrf_token()
 
     @application.exception_handler(Exception)
     async def _unhandled_exception(_request: Request, exc: Exception) -> JSONResponse:

@@ -187,7 +187,7 @@ def test_checkpoint_sha256_mismatch_and_csrf_reset(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="integrity mismatch"):
         verify_checkpoint_sha256(ckpt)
 
-    old_tok = security.CSRF_TOKEN
+    old_tok = security.get_csrf_token()
     new_tok = security.reset_csrf_token()
     assert new_tok != old_tok and len(new_tok) >= 32
-    security.CSRF_TOKEN = old_tok
+    security._csrf_state["token"] = old_tok

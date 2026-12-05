@@ -19,15 +19,20 @@ MUTATING_METHODS: frozenset[str] = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 RATE_LIMITED_PATHS: frozenset[str] = frozenset({"/api/deck", "/api/capture_template"})
 LOOPBACK_HOSTS: frozenset[str] = frozenset({"127.0.0.1", "localhost", "::1"})
 
-CSRF_TOKEN: str = secrets.token_urlsafe(32)
+_csrf_state: dict[str, str] = {"token": secrets.token_urlsafe(32)}
+CSRF_TOKEN: str = _csrf_state["token"]  # module-level alias for backward compat
 _RATE_BUCKETS: dict[str, deque[float]] = defaultdict(deque)
+
+
+def get_csrf_token() -> str:
+    """Return the active per-process CSRF token."""
+    return _csrf_state["token"]
 
 
 def reset_csrf_token() -> str:
     """Regenerate the per-process CSRF token (test isolation / rotation)."""
-    global CSRF_TOKEN
-    CSRF_TOKEN = secrets.token_urlsafe(32)
-    return CSRF_TOKEN
+    _csrf_state["token"] = secrets.token_urlsafe(32)
+    return _csrf_state["token"]
 
 
 CSP_POLICY: str = (
@@ -86,7 +91,7 @@ def _validate_mutating_headers(request: Request) -> JSONResponse | None:
     if not content_type.lower().startswith("application/json"):
         return JSONResponse({"ok": False, "error": "Content-Type must be application/json."}, status_code=415)
     token = request.headers.get("x-csrf-token", "")
-    if not token or not secrets.compare_digest(token, CSRF_TOKEN):
+    if not token or not secrets.compare_digest(token, get_csrf_token()):
         return JSONResponse({"ok": False, "error": "Invalid or missing CSRF token."}, status_code=403)
     return None
 

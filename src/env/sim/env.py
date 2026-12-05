@@ -67,6 +67,7 @@ class ClashRoyaleSimEnv(gym.Env[Observation, np.ndarray | tuple[int, int]]):
 
         self.observation_space = cast(
             spaces.Space[Observation],
+            # cast: spaces.Dict lacks the Observation type parameter in Gymnasium stubs.
             spaces.Dict(
                 {
                     "grid": spaces.Box(low=-1.0, high=5.0, shape=(GRID_CHANNELS, ARENA_H, ARENA_W), dtype=np.float32),

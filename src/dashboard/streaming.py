@@ -19,7 +19,7 @@ from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
 from src.config import CKPT_DIR, TEMPLATE_DIR, Settings
 from src.dashboard.frames import StepInference, build_real_frame, build_sim_frame, infer_step
 from src.dashboard.model_loader import load_best_model
-from src.dashboard.security import CSRF_TOKEN, is_allowed_ws_origin
+from src.dashboard.security import get_csrf_token, is_allowed_ws_origin
 from src.dashboard.state import DeckStore, get_ws_deck_store
 from src.env.cr_sim import OPPONENT_MODES, ClashRoyaleSimEnv
 from src.env.sim.types import Observation
@@ -66,7 +66,7 @@ async def _handle_autoplay_cmd(ws: WebSocket, cmd: dict[str, object], state: Str
         logger.warning("Blocked set_autoplay enable request because ALLOW_LIVE_CONTROL!=1")
         return
     token = str(cmd.get("csrf_token", ""))
-    if not token or not secrets.compare_digest(token, CSRF_TOKEN):
+    if not token or not secrets.compare_digest(token, get_csrf_token()):
         await ws.send_json({"error": "invalid_csrf"})
         logger.warning("Rejected set_autoplay with invalid CSRF token")
         return

@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
 from src.dashboard.model_loader import load_best_model
 from src.dashboard.schemas import CaptureTemplateRequest, DeckUpdateRequest
-from src.dashboard.security import CSRF_TOKEN
+from src.dashboard.security import get_csrf_token
 from src.dashboard.state import DeckStore, get_deck_store
 from src.env.cards import CARD_DB, PLAYER_DEFAULT_DECK
 from src.live.calibration import EmulatorCalibration, find_clash_window
@@ -44,7 +44,7 @@ def index(request: Request) -> HTMLResponse:
     """Serve the accessible Clash Royale War Room dashboard with per-process CSRF token."""
     static_dir: Path = request.app.state.static_dir
     html = (static_dir / "index.html").read_text(encoding="utf-8")
-    token = str(getattr(request.app.state, "csrf_token", CSRF_TOKEN))
+    token = str(getattr(request.app.state, "csrf_token", get_csrf_token()))
     rendered = html.replace('name="csrf-token" content=""', f'name="csrf-token" content="{token}"')
     resp = HTMLResponse(content=rendered)
     resp.set_cookie(key="csrf_token", value=token, httponly=False, samesite="strict", path="/")
