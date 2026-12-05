@@ -28,6 +28,7 @@ from src.live.calibration import EmulatorCalibration
 from src.live.screen_capture import ScreenCapture
 from src.live.vision_extractor import VisionStateExtractor
 from src.model.policy_net import ClashPolicyNet
+from src.spec import ARENA_W, WAIT_ACTION
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -35,7 +36,6 @@ router = APIRouter()
 ALLOWED_WS_MODES: frozenset[str] = frozenset({"sim", "real", "bluestacks"})
 REAL_TICK_DELAY: float = 0.22  # ~4.5 fps to match Clash Royale's ~5-frame action window
 SIM_RESET_PAUSE: float = 1.4  # pause between matches so the UI can render the final state
-WAIT_SLOT: int = 4
 MAX_WS_CLIENTS: int = 4
 MAX_WS_CMD_BYTES: int = 1024  # cap inbound JSON control messages at 1 KiB
 WS_CMD_RATE_LIMIT: int = 10
@@ -112,7 +112,7 @@ def _step_real_frame(
     obs = extractor.frame_to_observation(frame_bgr)
     inf: StepInference = infer_step(model, device, obs["grid"], obs["scalars"], obs["card_mask"], obs["tile_mask"])
     executed = False
-    if inf.card_action != WAIT_SLOT and (cap.last_window_info is not None or ctrl.dry_run):
+    if inf.card_action != WAIT_ACTION and (cap.last_window_info is not None or ctrl.dry_run):
         executed = ctrl.play_card(inf.card_action, inf.tile_x, inf.tile_y)
     if executed and auto_play:
         extractor.record_played_slot(inf.card_action)
@@ -188,7 +188,7 @@ def _step_sim_frame(
         np.asarray(obs["card_mask"], dtype=bool),
         np.asarray(obs["tile_mask"], dtype=bool),
     )
-    next_obs, _, term, trunc, info = env.step((inf.card_action, inf.tile_y * 18 + inf.tile_x))
+    next_obs, _, term, trunc, info = env.step((inf.card_action, inf.tile_y * ARENA_W + inf.tile_x))
     payload = build_sim_frame(
         env,
         hand_before,

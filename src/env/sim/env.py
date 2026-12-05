@@ -31,17 +31,13 @@ from src.env.sim.constants import (
 )
 from src.env.sim.entities import PendingSpell, SimEntity, SimTower, build_initial_towers
 from src.env.state_encoder import (
-    ARENA_H,
-    ARENA_W,
-    GRID_CHANNELS,
-    NUM_TILES,
-    SCALAR_DIM,
     ObservationInput,
     TowerSnapshot,
     UnitSnapshot,
     build_valid_troop_mask,
     encode_observation,
 )
+from src.spec import ARENA_H, ARENA_W, GRID_CHANNELS, NUM_CARD_ACTIONS, NUM_TILES, SCALAR_DIM
 
 
 class ClashRoyaleSimEnv(gym.Env[Observation, np.ndarray | tuple[int, int]]):
@@ -72,12 +68,12 @@ class ClashRoyaleSimEnv(gym.Env[Observation, np.ndarray | tuple[int, int]]):
                 {
                     "grid": spaces.Box(low=-1.0, high=5.0, shape=(GRID_CHANNELS, ARENA_H, ARENA_W), dtype=np.float32),
                     "scalars": spaces.Box(low=-2.0, high=2.0, shape=(SCALAR_DIM,), dtype=np.float32),
-                    "card_mask": spaces.MultiBinary(5),
-                    "tile_mask": spaces.MultiBinary((5, NUM_TILES)),
+                    "card_mask": spaces.MultiBinary(NUM_CARD_ACTIONS),
+                    "tile_mask": spaces.MultiBinary((NUM_CARD_ACTIONS, NUM_TILES)),
                 }
             ),
         )
-        self.action_space = spaces.MultiDiscrete([5, NUM_TILES])
+        self.action_space = spaces.MultiDiscrete([NUM_CARD_ACTIONS, NUM_TILES])
 
         self._next_uid = 1
         self.entities: list[SimEntity] = []

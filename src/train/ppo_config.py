@@ -11,12 +11,11 @@ import torch
 
 from src.dashboard.model_loader import verify_checkpoint_sha256
 from src.env.cr_sim import ClashRoyaleSimEnv
-from src.env.state_encoder import ARENA_H, ARENA_W, GRID_CHANNELS, NUM_TILES, SCALAR_DIM
 from src.model.policy_net import ClashPolicyNet
+from src.spec import ARENA_H, ARENA_W, GRID_CHANNELS, NUM_CARD_ACTIONS, NUM_TILES, SCALAR_DIM
 from src.train.train_bc import load_demo_dataset
 
 ADAM_EPS: float = 1e-5
-NUM_CARD_ACTIONS: int = 5
 
 
 @dataclass(frozen=True)

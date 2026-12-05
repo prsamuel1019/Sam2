@@ -13,17 +13,15 @@ from torch.utils.data import DataLoader, TensorDataset
 
 from src.env.cr_sim import ClashRoyaleSimEnv
 from src.env.state_encoder import (
-    ARENA_H,
-    ARENA_W,
     ObservationInput,
     TowerSnapshot,
     UnitSnapshot,
     encode_observation,
 )
+from src.spec import ARENA_H, ARENA_W, WAIT_ACTION
 from src.train.heuristics import scripted_tactical_action
 
 logger = logging.getLogger(__name__)
-WAIT_ACTION: int = 4
 WAIT_KEEP_PROB: float = 0.25
 VAL_SPLIT: float = 0.1
 SPLIT_SEED: int = 42

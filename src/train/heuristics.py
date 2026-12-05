@@ -10,10 +10,10 @@ import numpy as np
 from src.env.cards import get_card
 from src.env.cr_sim import ClashRoyaleSimEnv
 from src.env.sim.entities import SimEntity
-from src.env.state_encoder import ARENA_H, ARENA_W, build_valid_troop_mask
+from src.env.state_encoder import build_valid_troop_mask
+from src.spec import ARENA_H, ARENA_W, WAIT_ACTION
 
 MIN_TROOP_ROW: int = 17
-WAIT_SLOT: int = 4
 LEFT_LANE_X: float = 3.5
 RIGHT_LANE_X: float = 14.5
 CENTER_X: float = 9.0
@@ -175,7 +175,7 @@ class WaitRule:
 
     def evaluate(self, _ctx: TacticalContext) -> tuple[int, int] | None:
         """Return WAIT action."""
-        return WAIT_SLOT, 0
+        return WAIT_ACTION, 0
 
 
 TACTICAL_RULES: tuple[TacticalRule, ...] = (
@@ -213,11 +213,11 @@ def scripted_tactical_action(env: ClashRoyaleSimEnv) -> tuple[int, int]:
     elixir = env.player_elixir
     affordable = [i for i, c in enumerate(hand) if get_card(c)["elixir"] <= elixir + 1e-6]
     if not affordable:
-        return WAIT_SLOT, 0
+        return WAIT_ACTION, 0
 
     ctx = _build_context(env, hand, affordable)
     for rule in TACTICAL_RULES:
         action = rule.evaluate(ctx)
         if action is not None:
             return action
-    return WAIT_SLOT, 0
+    return WAIT_ACTION, 0

@@ -5,13 +5,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from src.env.sim.types import Observation, OpponentModelProtocol, StepInfo
-from src.env.state_encoder import ARENA_H, ARENA_W
+from src.spec import ARENA_H, ARENA_W, HAND_SIZE, MAX_ELIXIR, WAIT_ACTION
 
 SIM_TICK_DT: float = 0.2  # physics sub-step (seconds)
 AGENT_STEP_DT: float = 0.4  # decision interval (2.5 Hz)
 MATCH_DURATION: float = 180.0
 OVERTIME_DURATION: float = 60.0
-MAX_ELIXIR: float = 10.0
 
 STARTING_ELIXIR: float = 5.0
 ELIXIR_EPSILON: float = 1e-6
@@ -78,8 +77,6 @@ OPP_INIT_CD_MAX: float = 2.0
 OPP_HALF_Y: float = 16.0
 
 RANGED_OR_SPLASH_RANGE: float = 2.0
-HAND_SIZE: int = 4
-WAIT_ACTION_IDX: int = 4
 DEFENSE_NEAR_DIST: float = 6.0
 DEFENSE_FAR_DIST: float = 9.5
 
@@ -111,8 +108,11 @@ class RewardConfig:
 DEFAULT_REWARD_CFG = RewardConfig()
 
 __all__ = [
+    "HAND_SIZE",
+    "MAX_ELIXIR",
     "Observation",
     "OpponentModelProtocol",
     "RewardConfig",
     "StepInfo",
+    "WAIT_ACTION",
 ]

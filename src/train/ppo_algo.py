@@ -10,13 +10,12 @@ import numpy.typing as npt
 import torch
 import torch.nn.functional as F
 
-from src.env.state_encoder import ARENA_H, ARENA_W, GRID_CHANNELS, NUM_TILES, SCALAR_DIM
 from src.model.policy_net import ClashPolicyNet
-from src.train.ppo_config import NUM_CARD_ACTIONS, PPOConfig, RolloutBuffer
+from src.spec import ARENA_H, ARENA_W, GRID_CHANNELS, NUM_CARD_ACTIONS, NUM_TILES, SCALAR_DIM, WAIT_ACTION
+from src.train.ppo_config import PPOConfig, RolloutBuffer
 
 ADV_EPS: float = 1e-8
 GRAD_CLIP_NORM: float = 0.5
-WAIT_CARD_ACTION: int = 4
 
 
 @dataclass
@@ -152,7 +151,7 @@ def _bc_aux_loss(
 
     fm, jn = model.encode(bg, bs)
     bc_loss = F.cross_entropy(model.card_logits(jn, bcm), bca)
-    pm = bca != WAIT_CARD_ACTION
+    pm = bca != WAIT_ACTION
     if bool(pm.any()):
         bc_loss = bc_loss + F.cross_entropy(model.tile_logits(fm[pm], jn[pm], bca[pm], btm[pm]), bta[pm])
     return bc_loss

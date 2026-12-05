@@ -7,7 +7,7 @@ import time
 import cv2
 import numpy as np
 
-from src.env.state_encoder import ARENA_H, ARENA_W, KING_MAX_HP, PRINCESS_MAX_HP, TowerSnapshot, UnitSnapshot
+from src.env.state_encoder import KING_MAX_HP, PRINCESS_MAX_HP, TowerSnapshot, UnitSnapshot
 from src.live.calibration import EmulatorCalibration, norm_box_to_pixels
 from src.live.vision_constants import (
     ARTWORK_BOTTOM_MARGIN,
@@ -54,6 +54,7 @@ from src.live.vision_constants import (
     UNIT_WIDTH_REF_FRAC,
     UNIT_Y_OFFSET_PX,
 )
+from src.spec import ARENA_H, ARENA_W
 
 
 def crop_slot_artwork(frame_bgr: np.ndarray, calib: EmulatorCalibration, slot_idx: int) -> np.ndarray:

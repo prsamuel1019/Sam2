@@ -11,9 +11,10 @@ import torch
 from src.dashboard.schemas import ArenaFrame, HandCardMeta, SpellFrame, TowerFrame, UnitFrame
 from src.env.cards import CARD_DB, get_card
 from src.env.cr_sim import MATCH_DURATION, OVERTIME_DURATION, ClashRoyaleSimEnv
-from src.env.state_encoder import ARENA_W, UnitSnapshot
+from src.env.state_encoder import UnitSnapshot
 from src.live.vision_extractor import VisionObservation
 from src.model.policy_net import ClashPolicyNet
+from src.spec import ARENA_W
 
 FALLBACK_CARD_META: HandCardMeta = {
     "name": "",

@@ -26,7 +26,8 @@ from src.env.sim.constants import (
 )
 from src.env.sim.elixir import can_afford
 from src.env.sim.entities import SimEntity, SimTower
-from src.env.state_encoder import ARENA_H, ARENA_W, ObservationInput, TowerSnapshot, UnitSnapshot, encode_observation
+from src.env.state_encoder import ObservationInput, TowerSnapshot, UnitSnapshot, encode_observation
+from src.spec import ARENA_H, ARENA_W
 
 
 class SimOpponentView(Protocol):

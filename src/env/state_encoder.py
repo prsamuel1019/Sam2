@@ -8,12 +8,15 @@ from dataclasses import dataclass
 import numpy as np
 
 from src.env.cards import CARD_FEATURE_DIM, card_feature_vector, get_card
-
-ARENA_W: int = 18
-ARENA_H: int = 32
-NUM_TILES: int = ARENA_W * ARENA_H  # 576
-GRID_CHANNELS: int = 12
-SCALAR_DIM: int = 10 + 4 * CARD_FEATURE_DIM + 2  # 52
+from src.spec import (
+    ARENA_H,
+    ARENA_W,
+    GRID_CHANNELS,
+    HAND_SIZE,
+    NUM_TILES,
+    SCALAR_DIM,
+    WAIT_ACTION,
+)
 
 RIVER_Y: tuple[int, int] = (15, 16)
 LEFT_BRIDGE_X: tuple[int, int] = (3, 4)
@@ -30,8 +33,6 @@ THREAT_SPAN_Y: float = 21.0
 THREAT_BASE_WEIGHT: float = 0.25
 PRESSURE_BASE_WEIGHT: float = 0.5
 PRESSURE_TANH_SCALE: float = 0.5
-HAND_SIZE: int = 4
-WAIT_ACTION: int = 4
 TERRAIN_CH: int = 9
 VALID_TROOP_CH: int = 10
 THREAT_PROX_CH: int = 11

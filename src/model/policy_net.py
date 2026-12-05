@@ -6,7 +6,7 @@ import torch
 from torch import nn
 from torch.distributions import Categorical
 
-from src.env.state_encoder import ARENA_H, ARENA_W, GRID_CHANNELS, SCALAR_DIM
+from src.spec import ARENA_H, ARENA_W, GRID_CHANNELS, HAND_SIZE, NUM_CARD_ACTIONS, SCALAR_DIM, WAIT_ACTION
 
 MAX_PARAM_BUDGET = 10_000_000
 
@@ -90,8 +90,8 @@ class ClashPolicyNet(nn.Module):
 
     def _build_heads(self) -> None:
         """Construct card, conditioned tile-heatmap, and value output heads."""
-        self.card_head = nn.Linear(256, 5)
-        self.card_embed = nn.Embedding(5, 32)
+        self.card_head = nn.Linear(256, NUM_CARD_ACTIONS)
+        self.card_embed = nn.Embedding(NUM_CARD_ACTIONS, 32)
         self.joint_spatial_proj = nn.Linear(256 + 32, 32)
         self.map_reduce = nn.Conv2d(128, 32, kernel_size=1)
         self.tile_decoder = nn.Sequential(
@@ -174,8 +174,8 @@ class ClashPolicyNet(nn.Module):
         if tile_action is None:
             tile_action = torch.argmax(t_logits, dim=-1) if deterministic else t_dist.sample()
 
-        # Only include tile log-prob & entropy when actually playing a card (card_action != 4)
-        is_play = (card_action != 4).float()
+        # Only include tile log-prob & entropy when actually playing a card
+        is_play = (card_action != WAIT_ACTION).float()
         log_prob = c_dist.log_prob(card_action) + is_play * t_dist.log_prob(tile_action)
         entropy = c_dist.entropy() + is_play * t_dist.entropy()
         value = self.value_head(joint).squeeze(-1)
@@ -205,11 +205,11 @@ class ClashPolicyNet(nn.Module):
         out = self.forward_action_and_value(grid, scalars, card_mask, tile_mask, deterministic=deterministic)
         # If model chose WAIT, also compute best playable card's heatmap for visualization
         b = grid.shape[0]
-        if b == 1 and int(out["card_action"][0]) == 4:
-            playable = card_mask[0, :4]
+        if b == 1 and int(out["card_action"][0]) == WAIT_ACTION:
+            playable = card_mask[0, :HAND_SIZE]
             if bool(playable.any()):
                 feat_map, joint = self.encode(grid, scalars)
-                c_probs = out["card_probs"][0, :4].clone()
+                c_probs = out["card_probs"][0, :HAND_SIZE].clone()
                 c_probs[~playable] = -1.0
                 best_card = torch.argmax(c_probs).unsqueeze(0)
                 t_logits = self.tile_logits(feat_map, joint, best_card, tile_mask)

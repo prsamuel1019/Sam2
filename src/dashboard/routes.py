@@ -19,11 +19,11 @@ from src.env.cards import CARD_DB, PLAYER_DEFAULT_DECK
 from src.live.calibration import EmulatorCalibration, find_clash_window
 from src.live.screen_capture import ScreenCapture
 from src.live.vision_extractor import VisionStateExtractor
+from src.spec import DECK_SIZE
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 DeckStoreDep = Annotated[DeckStore, Depends(get_deck_store)]
-DECK_SIZE: int = 8
 ALLOWED_CHART_NAMES: frozenset[str] = frozenset({"training_curves", "baseline_comparison"})
 
 

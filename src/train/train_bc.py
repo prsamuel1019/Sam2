@@ -12,8 +12,8 @@ from torch.utils.data import DataLoader
 
 from src.dashboard.model_loader import verify_checkpoint_sha256
 from src.model.policy_net import ClashPolicyNet
+from src.spec import WAIT_ACTION
 from src.train.bc_data import (
-    WAIT_ACTION,
     BCConfig,
     generate_sim_demos,
     import_jsonl_demos,
