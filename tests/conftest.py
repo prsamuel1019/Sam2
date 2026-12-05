@@ -14,9 +14,10 @@ from src.model.policy_net import ClashPolicyNet
 
 
 @pytest.fixture
-def client() -> TestClient:
-    """Return a FastAPI TestClient bound to the dashboard app."""
-    return TestClient(app)
+def client() -> Iterator[TestClient]:
+    """Return a FastAPI TestClient bound to the dashboard app, with lifespan."""
+    with TestClient(app) as c:
+        yield c
 
 
 @pytest.fixture(autouse=True)
