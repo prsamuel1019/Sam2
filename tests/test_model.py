@@ -9,7 +9,7 @@ import pytest
 import torch
 
 from src.env.state_encoder import ARENA_H, ARENA_W, GRID_CHANNELS, NUM_TILES, SCALAR_DIM
-from src.model.policy_net import MAX_PARAM_BUDGET, ClashPolicyNet
+from src.model.policy_net import MAX_PARAM_BUDGET, ClashPolicyNet, PolicyInputs
 from src.train.train_bc import generate_sim_demos, train_behavioral_cloning
 from src.train.train_ppo import train_ppo
 
@@ -32,7 +32,7 @@ def test_policy_net_param_budget_and_latency(monkeypatch: pytest.MonkeyPatch) ->
     tile_mask[:, :, :200] = False
 
     t0 = time.perf_counter()
-    out = model.predict_with_heatmap(grid, scalars, card_mask, tile_mask, deterministic=True)
+    out = model.predict_with_heatmap(PolicyInputs(grid, scalars, card_mask, tile_mask), deterministic=True)
     dt_ms = (time.perf_counter() - t0) * 1000.0
 
     c_act = int(out["card_action"][0])

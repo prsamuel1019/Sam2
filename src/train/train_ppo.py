@@ -47,9 +47,7 @@ def run_ppo(config: PPOConfig) -> Path:
     num_updates = max(1, config.total_timesteps // (config.num_envs * config.num_steps))
     buf = RolloutBuffer.allocate(config.num_steps, config.num_envs, device)
     obs_raw = cast(dict[str, npt.NDArray[np.float32]], envs.reset(seed=config.seed)[0])
-    obs_init: dict[str, npt.NDArray[np.float32]] = {
-        str(k): np.asarray(v, dtype=np.float32) for k, v in obs_raw.items()
-    }
+    obs_init: dict[str, npt.NDArray[np.float32]] = {str(k): np.asarray(v, dtype=np.float32) for k, v in obs_raw.items()}
     state = RolloutState(
         obs=obs_init,
         next_done=torch.zeros(config.num_envs, dtype=torch.float32, device=device),

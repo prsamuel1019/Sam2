@@ -28,17 +28,18 @@ select = ["E", "F", "I", "B", "UP", "C90", "PLR", "SIM", "RET", "PTH", "N", "D",
 ignore = ["D105", "D107", "D203", "D212", "D415", "S311", "N812", "PTH123", "RUF022"]
 
 [tool.ruff.lint.mccabe]
-max-complexity = 10
+max-complexity = 8
 
 [tool.ruff.lint.pylint]
-max-args = 6
-max-statements = 40
-max-branches = 12
+max-args = 5
+max-statements = 30
+max-branches = 10
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
 
 [tool.ruff.lint.per-file-ignores]
+"src/live/win32.py" = ["N802"]  # Win32 ctypes API mandates PascalCase method names
 "scripts/*" = ["E501", "T201", "PLR0913", "PLR0915", "D"]
 "tests/*" = ["S101", "PLR2004", "PLR0913", "D", "T201", "S108", "S603"]
 

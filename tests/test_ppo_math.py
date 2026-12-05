@@ -11,7 +11,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from src.env.state_encoder import ARENA_H, ARENA_W, GRID_CHANNELS, NUM_TILES, SCALAR_DIM
-from src.model.policy_net import ClashPolicyNet
+from src.model.policy_net import ClashPolicyNet, PolicyInputs
 from src.train.ablation import run_ablation_suite, wilson_ci
 from src.train.ppo_algo import (
     RolloutState,
@@ -136,7 +136,7 @@ def test_action_masking_invariant(c0: bool, c1: bool, c2: bool, c3: bool, tile_i
     tmask[0, :, tile_idx] = True
     tmask[0, 4, 0] = True
     with torch.no_grad():
-        out = model.forward_action_and_value(grid, scal, cmask, tmask)
+        out = model.forward_action_and_value(PolicyInputs(grid, scal, cmask, tmask))
     ca = int(out["card_action"].item())
     ta = int(out["tile_action"].item())
     assert bool(cmask[0, ca].item()) is True

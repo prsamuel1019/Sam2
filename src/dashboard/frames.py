@@ -14,7 +14,7 @@ from src.env.cr_sim import MATCH_DURATION, OVERTIME_DURATION, ClashRoyaleSimEnv
 from src.env.sim.constants import DOUBLE_ELIXIR_TIME
 from src.env.state_encoder import UnitSnapshot
 from src.live.vision_extractor import VisionObservation
-from src.model.policy_net import ClashPolicyNet
+from src.model.policy_net import ClashPolicyNet, PolicyInputs
 from src.spec import ARENA_W
 
 LIVE_TANK_MIN_HP: float = 1800.0
@@ -103,10 +103,12 @@ def infer_step(
     t0 = time.perf_counter()
     with torch.no_grad():
         out = model.predict_with_heatmap(
-            torch.from_numpy(grid).unsqueeze(0).to(device),
-            torch.from_numpy(scalars).unsqueeze(0).to(device),
-            torch.from_numpy(card_mask).unsqueeze(0).bool().to(device),
-            torch.from_numpy(tile_mask).unsqueeze(0).bool().to(device),
+            PolicyInputs(
+                grid=torch.from_numpy(grid).unsqueeze(0).to(device),
+                scalars=torch.from_numpy(scalars).unsqueeze(0).to(device),
+                card_mask=torch.from_numpy(card_mask).unsqueeze(0).bool().to(device),
+                tile_mask=torch.from_numpy(tile_mask).unsqueeze(0).bool().to(device),
+            ),
             deterministic=False,
         )
     latency_ms = round((time.perf_counter() - t0) * 1000.0, LATENCY_DECIMALS)

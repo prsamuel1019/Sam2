@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from typing import Protocol, TypedDict
+from typing import TYPE_CHECKING, Protocol, TypedDict
 
 import numpy as np
 import torch
+
+if TYPE_CHECKING:
+    from src.model.policy_net import PolicyInputs
 
 
 class Observation(TypedDict):
@@ -37,12 +40,10 @@ class OpponentModelProtocol(Protocol):
         """Yield model parameters to inspect target device."""
         ...
 
-    def forward_action_and_value(  # noqa: PLR0913, PLR0917 — Gymnasium actor-critic protocol requires these 7 args
+    def forward_action_and_value(
         self,
-        grid: torch.Tensor,
-        scalars: torch.Tensor,
-        card_mask: torch.Tensor,
-        tile_mask: torch.Tensor,
+        inputs: PolicyInputs,
+        *,
         card_action: torch.Tensor | None = None,
         tile_action: torch.Tensor | None = None,
         deterministic: bool = False,

@@ -10,7 +10,7 @@ import numpy.typing as npt
 import torch
 import torch.nn.functional as F
 
-from src.model.policy_net import ClashPolicyNet
+from src.model.policy_net import ClashPolicyNet, PolicyInputs
 from src.spec import ARENA_H, ARENA_W, GRID_CHANNELS, NUM_CARD_ACTIONS, NUM_TILES, SCALAR_DIM, WAIT_ACTION
 from src.train.ppo_config import PPOConfig, RolloutBuffer
 
@@ -100,7 +100,7 @@ def collect_rollout(
         buf.done[step] = state.next_done
 
         with torch.no_grad():
-            out = model.forward_action_and_value(g_t, s_t, cm_t, tm_t)
+            out = model.forward_action_and_value(PolicyInputs(g_t, s_t, cm_t, tm_t))
         buf.card_action[step] = out["card_action"]
         buf.tile_action[step] = out["tile_action"]
         buf.log_prob[step] = out["log_prob"]
@@ -189,7 +189,9 @@ def ppo_update(
         for start in range(0, batch_size, config.minibatch_size):
             mb = inds[start : start + config.minibatch_size]
             out = model.forward_action_and_value(
-                f_grid[mb], f_scal[mb], f_cmask[mb], f_tmask[mb], f_cact[mb], f_tact[mb]
+                PolicyInputs(f_grid[mb], f_scal[mb], f_cmask[mb], f_tmask[mb]),
+                card_action=f_cact[mb],
+                tile_action=f_tact[mb],
             )
             ratio = (out["log_prob"] - f_logp[mb]).exp()
             mb_adv = (f_adv[mb] - f_adv[mb].mean()) / (f_adv[mb].std() + ADV_EPS)

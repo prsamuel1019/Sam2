@@ -28,6 +28,7 @@ from src.env.sim.constants import (
 from src.env.sim.elixir import can_afford
 from src.env.sim.entities import SimEntity, SimTower
 from src.env.state_encoder import ObservationInput, TowerSnapshot, UnitSnapshot, encode_observation
+from src.model.policy_net import PolicyInputs
 from src.spec import ARENA_H, ARENA_W
 
 
@@ -116,10 +117,12 @@ def _self_play_policy(sim: SimOpponentView) -> None:
     device = next(sim.opponent_model.parameters()).device
     with torch.no_grad():
         out = sim.opponent_model.forward_action_and_value(
-            torch.from_numpy(grid).unsqueeze(0).to(device),
-            torch.from_numpy(scal).unsqueeze(0).to(device),
-            torch.from_numpy(cm).unsqueeze(0).bool().to(device),
-            torch.from_numpy(tm).unsqueeze(0).bool().to(device),
+            PolicyInputs(
+                grid=torch.from_numpy(grid).unsqueeze(0).to(device),
+                scalars=torch.from_numpy(scal).unsqueeze(0).to(device),
+                card_mask=torch.from_numpy(cm).unsqueeze(0).bool().to(device),
+                tile_mask=torch.from_numpy(tm).unsqueeze(0).bool().to(device),
+            ),
             deterministic=False,
         )
     c_act = int(out["card_action"][0])

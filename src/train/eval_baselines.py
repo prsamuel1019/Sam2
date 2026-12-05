@@ -18,7 +18,7 @@ import matplotlib.pyplot as plt
 
 from src.dashboard.model_loader import verify_checkpoint_sha256
 from src.env.cr_sim import ClashRoyaleSimEnv, Observation
-from src.model.policy_net import ClashPolicyNet
+from src.model.policy_net import ClashPolicyNet, PolicyInputs
 from src.train.heuristics import scripted_tactical_action
 
 logger = logging.getLogger(__name__)
@@ -57,10 +57,12 @@ def _select_action(
     t0 = time.perf_counter()
     with torch.no_grad():
         out = model.forward_action_and_value(
-            torch.from_numpy(obs["grid"]).unsqueeze(0).to(device),
-            torch.from_numpy(obs["scalars"]).unsqueeze(0).to(device),
-            torch.from_numpy(obs["card_mask"]).unsqueeze(0).bool().to(device),
-            torch.from_numpy(obs["tile_mask"]).unsqueeze(0).bool().to(device),
+            PolicyInputs(
+                grid=torch.from_numpy(obs["grid"]).unsqueeze(0).to(device),
+                scalars=torch.from_numpy(obs["scalars"]).unsqueeze(0).to(device),
+                card_mask=torch.from_numpy(obs["card_mask"]).unsqueeze(0).bool().to(device),
+                tile_mask=torch.from_numpy(obs["tile_mask"]).unsqueeze(0).bool().to(device),
+            ),
             deterministic=False,
         )
     return int(out["card_action"][0]), int(out["tile_action"][0]), (time.perf_counter() - t0) * 1000.0

@@ -16,6 +16,16 @@ UNPLAYABLE_PROB: float = -1.0
 
 
 @dataclass(frozen=True)
+class PolicyInputs:
+    """Bundled tensor inputs for ClashPolicyNet forward/inference calls."""
+
+    grid: torch.Tensor
+    scalars: torch.Tensor
+    card_mask: torch.Tensor
+    tile_mask: torch.Tensor
+
+
+@dataclass(frozen=True)
 class ModelConfig:
     """Immutable architecture hyper-parameters for ClashPolicyNet."""
 
@@ -184,25 +194,23 @@ class ClashPolicyNet(nn.Module):
         masked: torch.Tensor = logits.masked_fill(~chosen_mask, MASK_FILL_VALUE)
         return masked
 
-    def forward_action_and_value(  # noqa: PLR0913, PLR0917 — Gymnasium actor-critic API requires these 7 args
+    def forward_action_and_value(
         self,
-        grid: torch.Tensor,
-        scalars: torch.Tensor,
-        card_mask: torch.Tensor,
-        tile_mask: torch.Tensor,
+        inputs: PolicyInputs,
+        *,
         card_action: torch.Tensor | None = None,
         tile_action: torch.Tensor | None = None,
         deterministic: bool = False,
     ) -> dict[str, torch.Tensor]:
         """Sample or select card and tile actions with log-probs, entropy, and value."""
-        feat_map, joint = self.encode(grid, scalars)
-        c_logits = self.card_logits(joint, card_mask)
+        feat_map, joint = self.encode(inputs.grid, inputs.scalars)
+        c_logits = self.card_logits(joint, inputs.card_mask)
         c_dist = Categorical(logits=c_logits)
 
         if card_action is None:
             card_action = torch.argmax(c_logits, dim=-1) if deterministic else c_dist.sample()
 
-        t_logits = self.tile_logits(feat_map, joint, card_action, tile_mask)
+        t_logits = self.tile_logits(feat_map, joint, card_action, inputs.tile_mask)
         t_dist = Categorical(logits=t_logits)
 
         if tile_action is None:
@@ -229,24 +237,22 @@ class ClashPolicyNet(nn.Module):
     @torch.no_grad()
     def predict_with_heatmap(
         self,
-        grid: torch.Tensor,
-        scalars: torch.Tensor,
-        card_mask: torch.Tensor,
-        tile_mask: torch.Tensor,
+        inputs: PolicyInputs,
+        *,
         deterministic: bool = True,
     ) -> dict[str, torch.Tensor]:
         """Run inference and return best action + spatial placement heatmap for dashboard."""
-        out = self.forward_action_and_value(grid, scalars, card_mask, tile_mask, deterministic=deterministic)
+        out = self.forward_action_and_value(inputs, deterministic=deterministic)
         # If model chose WAIT, also compute best playable card's heatmap for visualization
-        b = grid.shape[0]
+        b = inputs.grid.shape[0]
         if b == 1 and int(out["card_action"][0]) == WAIT_ACTION:
-            playable = card_mask[0, :HAND_SIZE]
+            playable = inputs.card_mask[0, :HAND_SIZE]
             if bool(playable.any()):
-                feat_map, joint = self.encode(grid, scalars)
+                feat_map, joint = self.encode(inputs.grid, inputs.scalars)
                 c_probs = out["card_probs"][0, :HAND_SIZE].clone()
                 c_probs[~playable] = UNPLAYABLE_PROB
                 best_card = torch.argmax(c_probs).unsqueeze(0)
-                t_logits = self.tile_logits(feat_map, joint, best_card, tile_mask)
+                t_logits = self.tile_logits(feat_map, joint, best_card, inputs.tile_mask)
                 out["preview_heatmap"] = torch.softmax(t_logits, dim=-1).view(self.arena_h, self.arena_w)
                 out["preview_card_slot"] = best_card
                 return out

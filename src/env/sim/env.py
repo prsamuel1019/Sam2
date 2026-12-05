@@ -52,8 +52,6 @@ class ActionResult(NamedTuple):
 class ClashRoyaleSimEnv(gym.Env[Observation, np.ndarray | tuple[int, int]]):
     """Fast vectorized-friendly Clash Royale arena environment."""
 
-    metadata = {"render_modes": []}  # noqa: RUF012 - required by Gymnasium Env API
-
     def __init__(
         self,
         player_deck: list[str] | None = None,
@@ -102,9 +100,10 @@ class ClashRoyaleSimEnv(gym.Env[Observation, np.ndarray | tuple[int, int]]):
         self,
         *,
         seed: int | None = None,
-        options: dict[str, object] | None = None,  # noqa: ARG002 - required by Gymnasium Env API
+        options: dict[str, object] | None = None,
     ) -> tuple[Observation, dict[str, object]]:
         """Reset match state and return the initial observation and info dict."""
+        del options  # unused; required by Gymnasium Env API
         if seed is not None:
             self.rng = np.random.default_rng(seed)
         self._next_uid = 1
