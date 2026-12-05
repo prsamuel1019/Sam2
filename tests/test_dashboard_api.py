@@ -4,13 +4,20 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
+import torch
 from fastapi.testclient import TestClient
 
 from src.dashboard.app import app
+from src.dashboard.frames import _live_unit_meta
+from src.dashboard.model_loader import load_best_model
+from src.dashboard.state import get_template_dir
 from src.env.cards import PLAYER_DEFAULT_DECK
+from src.env.state_encoder import UnitSnapshot
+from src.model.policy_net import ClashPolicyNet
 
 
 def test_index_status_and_cards(client: TestClient) -> None:
@@ -70,7 +77,7 @@ def test_capture_template_no_error_leak_and_success(
         def __init__(self, *_a: object, **_kw: object) -> None:
             pass
 
-        def grab_bgr(self, crop_playfield: bool = True) -> np.ndarray:
+        def grab_bgr(self, **_kw: object) -> np.ndarray:
             raise ValueError("INTERNAL_SECRET_DIAGNOSTIC_PATH")
 
         def close(self) -> None:
@@ -82,7 +89,7 @@ def test_capture_template_no_error_leak_and_success(
     assert "INTERNAL_SECRET_DIAGNOSTIC_PATH" not in res_err.text
 
     class GoodCap(BrokenCap):
-        def grab_bgr(self, crop_playfield: bool = True) -> np.ndarray:
+        def grab_bgr(self, **_kw: object) -> np.ndarray:
             return np.full((960, 540, 3), 128, dtype=np.uint8)
 
     monkeypatch.setattr("src.dashboard.routes.ScreenCapture", GoodCap)
@@ -90,3 +97,31 @@ def test_capture_template_no_error_leak_and_success(
     res_ok = client.post("/api/capture_template", json={"slot": 0, "card_name": "Knight"})
     assert res_ok.status_code == 200
     assert res_ok.json()["saved"] == "Knight.png"
+
+
+def test_load_best_model_no_and_with_checkpoint(tmp_path: Path) -> None:
+    """Verify load_best_model falls back to blank model and loads priority checkpoints."""
+    blank, blank_name = load_best_model(tmp_path)
+    assert blank_name == "untrained_blank" and blank.training is False
+
+    net = ClashPolicyNet()
+    torch.save({"model_state_dict": net.state_dict()}, tmp_path / "bc_best.pt")
+    loaded, ckpt_name = load_best_model(tmp_path)
+    assert ckpt_name == "bc_best.pt" and loaded.training is False
+
+
+def test_live_unit_meta_labels() -> None:
+    """Verify _live_unit_meta returns expected labels and roles across HP tiers."""
+    assert _live_unit_meta(UnitSnapshot(team=0, x=5.0, y=5.0, hp=2000.0, max_hp=2000.0)) == ("Ally Tank", "tank")
+    assert _live_unit_meta(UnitSnapshot(team=1, x=5.0, y=5.0, hp=2000.0, max_hp=2000.0)) == ("Enemy Tank", "tank")
+    assert _live_unit_meta(UnitSnapshot(team=0, x=5.0, y=5.0, hp=200.0, max_hp=200.0)) == ("Ally Swarm", "swarm")
+    assert _live_unit_meta(UnitSnapshot(team=1, x=5.0, y=5.0, hp=200.0, max_hp=200.0)) == ("Enemy Swarm", "swarm")
+    assert _live_unit_meta(UnitSnapshot(team=0, x=5.0, y=5.0, hp=1000.0, max_hp=1000.0)) == ("Ally", "troop")
+    assert _live_unit_meta(UnitSnapshot(team=1, x=5.0, y=5.0, hp=1000.0, max_hp=1000.0)) == ("Enemy", "troop")
+
+
+def test_get_template_dir() -> None:
+    """Verify get_template_dir dependency returns app.state.template_dir."""
+    mock_req = MagicMock()
+    mock_req.app.state.template_dir = Path("data/card_templates")
+    assert get_template_dir(mock_req) == Path("data/card_templates")

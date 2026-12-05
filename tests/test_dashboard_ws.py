@@ -57,7 +57,7 @@ def test_ws_real_mode_autoplay_toggle(client: TestClient, monkeypatch: pytest.Mo
         def __init__(self, *_a: object, **_kw: object) -> None:
             self.last_window_info = {"title": "Clash Royale", "left": 0, "top": 0, "width": 540, "height": 960}
 
-        def grab_bgr(self, crop_playfield: bool = True) -> np.ndarray:
+        def grab_bgr(self, **_kw: object) -> np.ndarray:
             return np.zeros((960, 540, 3), dtype=np.uint8)
 
         def close(self) -> None:

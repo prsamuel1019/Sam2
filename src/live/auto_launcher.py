@@ -93,7 +93,7 @@ def _watch_for_window(url: str) -> None:
         logger.info("[Launcher] Stopped.")
 
 
-def main() -> None:
+def main() -> None:  # pragma: no cover
     """CLI entry point to launch and optionally watch for the Clash Royale window."""
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     enable_dpi_awareness()
@@ -117,5 +117,5 @@ def main() -> None:
             proc.terminate()
 
 
-if __name__ == "__main__":
+if __name__ == "__main__":  # pragma: no cover
     main()

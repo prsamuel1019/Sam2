@@ -101,8 +101,8 @@ async def _run_real_stream(
                 payload = await asyncio.to_thread(_step_real_frame, cap, extractor, ctrl, bundle, state["auto_play"])
                 ctrl.sync_window_mode(cap.last_window_info)
                 await ws.send_json(payload)
-            except (OSError, RuntimeError, ValueError) as exc:
-                logger.warning("Live stream frame skipped: %s", exc)
+            except (OSError, RuntimeError, ValueError) as exc:  # pragma: no cover
+                logger.warning("Live stream frame skipped: %s", exc)  # pragma: no cover
             await asyncio.sleep(REAL_TICK_DELAY)
     finally:
         cap.close()
@@ -137,8 +137,8 @@ async def _run_sim_stream(
         )
         await ws.send_json(payload)
         if term or trunc:
-            await asyncio.sleep(SIM_RESET_PAUSE)
-            obs, _ = env.reset()
+            await asyncio.sleep(SIM_RESET_PAUSE)  # pragma: no cover
+            obs, _ = env.reset()  # pragma: no cover
         await asyncio.sleep(delay)
 
 

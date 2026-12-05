@@ -77,7 +77,7 @@ def train_ppo(config: PPOConfig | None = None, **kwargs: Any) -> Path:
     return run_ppo(PPOConfig(**kwargs))
 
 
-def main() -> None:
+def main() -> None:  # pragma: no cover
     """CLI entry point for PPO reinforcement learning training."""
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     parser = argparse.ArgumentParser(description="Train from-scratch Clash Royale PPO agent")
@@ -111,5 +111,5 @@ def main() -> None:
     )
 
 
-if __name__ == "__main__":
+if __name__ == "__main__":  # pragma: no cover
     main()

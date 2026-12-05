@@ -166,7 +166,7 @@ def train_behavioral_cloning(
     )
 
 
-def main() -> None:
+def main() -> None:  # pragma: no cover
     """CLI entry point for generating simulator demos and training BC."""
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     parser = argparse.ArgumentParser(description="Train from-scratch Clash Royale policy via Behavioral Cloning")
@@ -194,5 +194,5 @@ def main() -> None:
     )
 
 
-if __name__ == "__main__":
+if __name__ == "__main__":  # pragma: no cover
     main()

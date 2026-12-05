@@ -36,7 +36,7 @@ def test_auto_launcher_lifecycle(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(auto_launcher, "is_port_open", lambda _h="127.0.0.1", _p=8000: True)
     fake_proc = types.SimpleNamespace(terminated=False, terminate=lambda: setattr(fake_proc, "terminated", True))
     conn = types.SimpleNamespace(laddr=types.SimpleNamespace(port=8000), pid=4321)
-    monkeypatch.setattr(auto_launcher.psutil, "net_connections", lambda kind="tcp": [conn])
+    monkeypatch.setattr(auto_launcher.psutil, "net_connections", lambda **_kw: [conn])
     monkeypatch.setattr(auto_launcher.psutil, "Process", lambda _pid: fake_proc)
     monkeypatch.setattr(
         auto_launcher.subprocess,

@@ -105,7 +105,7 @@ class ClashRoyaleSimEnv(gym.Env[Observation, np.ndarray | tuple[int, int]]):
         self,
         *,
         seed: int | None = None,
-        options: dict[str, object] | None = None,
+        options: dict[str, object] | None = None,  # noqa: ARG002 - required by Gymnasium Env API
     ) -> tuple[Observation, dict[str, object]]:
         """Reset match state and return the initial observation and info dict."""
         if seed is not None:
