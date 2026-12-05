@@ -57,11 +57,14 @@ def _terminate_port_listeners(port: int) -> None:
         _terminate_pid_if_dashboard(conn.pid, port)
 
 
+MAX_TCP_PORT: int = 65535
+
+
 def ensure_dashboard_running(port: int = 8000, force_restart: bool = False) -> PopenProcess | None:
     """Ensure the local FastAPI dashboard process is listening on port."""
     port_num = int(port)
-    if not 1 <= port_num <= 65535:
-        raise ValueError(f"Port must be 1..65535, got {port_num}")
+    if not 1 <= port_num <= MAX_TCP_PORT:
+        raise ValueError(f"Port must be 1..{MAX_TCP_PORT}, got {port_num}")
     if is_port_open("127.0.0.1", port_num):
         if not force_restart:
             return None

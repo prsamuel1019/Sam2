@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Protocol
 
 import numpy as np
@@ -146,13 +147,27 @@ def _random_policy(sim: SimOpponentView) -> None:
     sim.enemy_cooldown = float(sim.rng.uniform(1.2, 3.0))
 
 
+@dataclass(frozen=True)
+class OpponentTuning:
+    """Named elixir and probability thresholds for scripted opponent policies."""
+
+    half_prob: float = 0.5
+    bridge_spam_elixir: float = 4.0
+    heavy_defend_elixir: float = 3.0
+    heavy_push_elixir: float = 8.0
+    balanced_push_elixir: float = 7.0
+
+
+OPP_TUNING = OpponentTuning()
+
+
 def _bridge_spam_policy(sim: SimOpponentView) -> None:
     """Pressure the bridges rapidly once elixir reaches 4.0."""
     affordable = _affordable_slots(sim)
-    if not affordable or sim.enemy_elixir < 4.0:
+    if not affordable or sim.enemy_elixir < OPP_TUNING.bridge_spam_elixir:
         return
     slot = int(sim.rng.choice(affordable))
-    lane_x = LEFT_LANE_X if sim.rng.random() < 0.5 else RIGHT_LANE_X
+    lane_x = LEFT_LANE_X if sim.rng.random() < OPP_TUNING.half_prob else RIGHT_LANE_X
     card = get_card(sim.enemy_hand[slot])
     ty = 25.0 if card["card_type"] == "spell" else 13.8
     sim._play_hand_slot(1, slot, lane_x + float(sim.rng.uniform(-0.8, 0.8)), ty)
@@ -165,18 +180,18 @@ def _heavy_push_policy(sim: SimOpponentView) -> None:
     if not affordable:
         return
     threats = _player_threats(sim)
-    if threats and sim.enemy_elixir >= 3.0:
+    if threats and sim.enemy_elixir >= OPP_TUNING.heavy_defend_elixir:
         threat = max(threats, key=lambda u: u.hp)
         slot = int(sim.rng.choice(affordable))
         card = get_card(sim.enemy_hand[slot])
         ty = float(np.clip(threat.y, 3.0, 14.0)) if card["card_type"] != "spell" else threat.y
         sim._play_hand_slot(1, slot, threat.x, ty)
         sim.enemy_cooldown = 1.6
-    elif sim.enemy_elixir >= 8.0:
+    elif sim.enemy_elixir >= OPP_TUNING.heavy_push_elixir:
         tank_roles = ("tank", "win_con", "mini_tank")
         tanks = [i for i in affordable if get_card(sim.enemy_hand[i])["role"] in tank_roles]
         slot = int(tanks[0]) if tanks else int(affordable[0])
-        lane_x = LEFT_LANE_X if sim.rng.random() < 0.5 else RIGHT_LANE_X
+        lane_x = LEFT_LANE_X if sim.rng.random() < OPP_TUNING.half_prob else RIGHT_LANE_X
         sim._play_hand_slot(1, slot, lane_x, 4.0)
         sim.enemy_cooldown = 1.5
 
@@ -197,7 +212,7 @@ def _balanced_push(sim: SimOpponentView, affordable: list[int]) -> None:
     """Launch a backline/bridge push when elixir reaches 7.0."""
     slot = int(sim.rng.choice(affordable))
     card = get_card(sim.enemy_hand[slot])
-    lane_x = LEFT_LANE_X if sim.rng.random() < 0.5 else RIGHT_LANE_X
+    lane_x = LEFT_LANE_X if sim.rng.random() < OPP_TUNING.half_prob else RIGHT_LANE_X
     ty = PLAYER_T_Y if card["card_type"] == "spell" else (4.5 if card["role"] == "tank" else 13.0)
     sim._play_hand_slot(1, slot, lane_x, ty)
     sim.enemy_cooldown = 1.8
@@ -211,7 +226,7 @@ def _balanced_policy(sim: SimOpponentView) -> None:
     threats = _player_threats(sim)
     if threats:
         _balanced_defend(sim, affordable, threats)
-    elif sim.enemy_elixir >= 7.0:
+    elif sim.enemy_elixir >= OPP_TUNING.balanced_push_elixir:
         _balanced_push(sim, affordable)
 
 

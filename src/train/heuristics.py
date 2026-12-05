@@ -21,6 +21,10 @@ SPELL_MIN_RADIUS: float = 2.0
 FIREBALL_HIGH_HP: float = 400.0
 TANK_MIN_HP: float = 1500.0
 GIANT_PUSH_ELIXIR: float = 8.5
+OPP_THREAT_Y: float = 16.0
+MIN_SPELL_CLUSTER: int = 2
+HALF_PROB: float = 0.5
+CROSS_RIVER_THREAT_Y: float = 13.5
 
 
 def clamp_troop_tile(valid_mask: np.ndarray, tx: float, ty: float) -> int:
@@ -63,8 +67,8 @@ def _spell_target(enemies: list[SimEntity], card_name: str, rad: float) -> tuple
         for other in enemies:
             if np.hypot(other.x - enemy.x, other.y - enemy.y) <= rad:
                 nearby += 1
-        high_fb = card_name == "Fireball" and enemy.hp >= FIREBALL_HIGH_HP and enemy.y >= 16.0
-        if nearby >= 2 or high_fb:
+        high_fb = card_name == "Fireball" and enemy.hp >= FIREBALL_HIGH_HP and enemy.y >= OPP_THREAT_Y
+        if nearby >= MIN_SPELL_CLUSTER or high_fb:
             return int(np.clip(round(enemy.x), 0, ARENA_W - 1)), int(np.clip(round(enemy.y), 0, ARENA_H - 1))
     return None
 
@@ -138,7 +142,7 @@ class SupportTankRule:
 
 def _pick_back_lane(env: ClashRoyaleSimEnv) -> float:
     """Choose left or right back-lane x coordinate using environment RNG."""
-    return LEFT_LANE_X if env.rng.random() < 0.5 else RIGHT_LANE_X
+    return LEFT_LANE_X if env.rng.random() < HALF_PROB else RIGHT_LANE_X
 
 
 def _first_matching_slot(ctx: TacticalContext, predicate: object) -> int | None:
@@ -194,7 +198,7 @@ def _build_context(env: ClashRoyaleSimEnv, hand: list[str], affordable: list[int
     for ent in env.entities:
         if ent.team == 1 and ent.hp > 0:
             enemies.append(ent)
-            if ent.y >= 13.5:
+            if ent.y >= CROSS_RIVER_THREAT_Y:
                 threats.append(ent)
     return TacticalContext(
         env=env,

@@ -20,6 +20,7 @@ from src.live.calibration import (
 )
 from src.live.safe_proc import SubprocessError, run_fixed
 from src.live.win32 import ensure_foreground, is_left_mouse_down, win32_click
+from src.spec import ARENA_H, ARENA_W, HAND_SIZE
 
 logger = logging.getLogger(__name__)
 CLICK_GAP_SEC: float = 0.06
@@ -130,7 +131,7 @@ class ADBController:
 
     def play_card(self, card_slot: int, tile_x: int, tile_y: int) -> bool:
         """Select card_slot (0..3) and drop at (tile_x, tile_y) respecting cooldown & safety."""
-        if card_slot not in (0, 1, 2, 3) or not (0 <= tile_x <= 17 and 0 <= tile_y <= 31):
+        if not (0 <= card_slot < HAND_SIZE) or not (0 <= tile_x < ARENA_W and 0 <= tile_y < ARENA_H):
             return False
         now = time.perf_counter()
         if now - self._last_play_ts < self.min_action_interval:

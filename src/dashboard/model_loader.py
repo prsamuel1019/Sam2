@@ -13,6 +13,7 @@ from src.model.policy_net import ClashPolicyNet
 logger = logging.getLogger(__name__)
 CHECKPOINT_PRIORITY: tuple[str, ...] = ("ppo_best.pt", "ppo_latest.pt", "bc_best.pt")
 MAX_CACHE_SIZE: int = 4
+SHA_LINE_FIELDS: int = 2
 _MODEL_CACHE: dict[tuple[Path, str, int], ClashPolicyNet] = {}
 
 
@@ -20,7 +21,7 @@ def _expected_sha256(sums_path: Path, filename: str) -> str | None:
     """Return expected lowercase SHA-256 hex digest for filename from SHA256SUMS."""
     for line in sums_path.read_text(encoding="utf-8").splitlines():
         parts = line.strip().split()
-        if len(parts) == 2 and parts[1].lstrip("*") == filename:
+        if len(parts) == SHA_LINE_FIELDS and parts[1].lstrip("*") == filename:
             return parts[0].lower()
     return None
 

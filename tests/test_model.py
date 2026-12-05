@@ -18,6 +18,12 @@ def test_policy_net_param_budget_and_latency(monkeypatch: pytest.MonkeyPatch) ->
     model = ClashPolicyNet()
     n_params = model.count_parameters()
     assert 100_000 < n_params < MAX_PARAM_BUDGET
+    assert n_params == 690_183
+
+    ckpt_path = Path("checkpoints/ppo_best.pt")
+    if ckpt_path.exists():
+        state = torch.load(ckpt_path, map_location="cpu", weights_only=True)
+        model.load_state_dict(state["model_state_dict"], strict=True)
 
     grid = torch.randn(1, GRID_CHANNELS, ARENA_H, ARENA_W)
     scalars = torch.randn(1, SCALAR_DIM)

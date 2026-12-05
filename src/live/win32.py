@@ -20,6 +20,7 @@ MIN_WIN_W: int = 280
 MIN_WIN_H: int = 420
 GAME_WIN_W: int = 250
 GAME_WIN_H: int = 350
+ADB_PRIORITY: int = 2
 
 
 class WindowInfo(TypedDict):
@@ -106,7 +107,7 @@ def find_clash_window() -> WindowInfo | None:
                     "height": int(h),
                     "title": title,
                     "hwnd": int(hwnd),
-                    "is_adb": priority == 2,
+                    "is_adb": priority == ADB_PRIORITY,
                 }
                 candidates.append((priority, info))
         return True

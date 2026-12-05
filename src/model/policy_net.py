@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import torch
 from torch import nn
 from torch.distributions import Categorical
@@ -9,6 +11,31 @@ from torch.distributions import Categorical
 from src.spec import ARENA_H, ARENA_W, GRID_CHANNELS, HAND_SIZE, NUM_CARD_ACTIONS, SCALAR_DIM, WAIT_ACTION
 
 MAX_PARAM_BUDGET = 10_000_000
+MASK_FILL_VALUE: float = -1e9
+UNPLAYABLE_PROB: float = -1.0
+
+
+@dataclass(frozen=True)
+class ModelConfig:
+    """Immutable architecture hyper-parameters for ClashPolicyNet."""
+
+    conv1_ch: int = 64
+    conv2_ch: int = 128
+    conv3_ch: int = 128
+    norm_groups: int = 8
+    conv_kernel: int = 3
+    conv_pad: int = 1
+    pool_h: int = 4
+    pool_w: int = 2
+    scalar_hidden: int = 128
+    joint_dim: int = 256
+    card_embed_dim: int = 32
+    spatial_cond_dim: int = 32
+    tile_hidden_ch: int = 48
+    value_hidden: int = 128
+    ortho_gain: float = 1.414
+    head_gain: float = 0.01
+    value_gain: float = 1.0
 
 
 def _ortho_init(module: nn.Module, gain: float = 1.0) -> None:
@@ -32,85 +59,92 @@ class ClashPolicyNet(nn.Module):
         scalar_dim: int = SCALAR_DIM,
         arena_h: int = ARENA_H,
         arena_w: int = ARENA_W,
+        config: ModelConfig = ModelConfig(),
     ) -> None:
         """Build spatial Conv2D + scalar MLP actor-critic heads and enforce <10M budget."""
         super().__init__()
+        self.config = config
         self.arena_h = arena_h
         self.arena_w = arena_w
         self.num_tiles = arena_h * arena_w
 
-        self.spatial_conv, self.spatial_pool = self._build_spatial_encoder(grid_channels)
-        self.scalar_mlp, self.joint_mlp = self._build_scalar_encoder(scalar_dim)
-        self._build_heads()
-        self._init_weights()
+        self.spatial_conv, self.spatial_pool = self._build_spatial_encoder(grid_channels, config)
+        self.scalar_mlp, self.joint_mlp = self._build_scalar_encoder(scalar_dim, config)
+        self._build_heads(config)
+        self._init_weights(config)
 
         param_count = self.count_parameters()
         if param_count >= MAX_PARAM_BUDGET:
             raise ValueError(f"Parameter count {param_count} exceeds {MAX_PARAM_BUDGET}")
 
     @staticmethod
-    def _build_spatial_encoder(grid_channels: int) -> tuple[nn.Sequential, nn.Sequential]:
+    def _build_spatial_encoder(grid_channels: int, cfg: ModelConfig) -> tuple[nn.Sequential, nn.Sequential]:
         """Build 3-layer Conv2d spatial trunk and adaptive pooling projection."""
         conv = nn.Sequential(
-            nn.Conv2d(grid_channels, 64, kernel_size=3, padding=1),
-            nn.GroupNorm(8, 64),
+            nn.Conv2d(grid_channels, cfg.conv1_ch, kernel_size=cfg.conv_kernel, padding=cfg.conv_pad),
+            nn.GroupNorm(cfg.norm_groups, cfg.conv1_ch),
             nn.SiLU(),
-            nn.Conv2d(64, 128, kernel_size=3, padding=1),
-            nn.GroupNorm(8, 128),
+            nn.Conv2d(cfg.conv1_ch, cfg.conv2_ch, kernel_size=cfg.conv_kernel, padding=cfg.conv_pad),
+            nn.GroupNorm(cfg.norm_groups, cfg.conv2_ch),
             nn.SiLU(),
-            nn.Conv2d(128, 128, kernel_size=3, padding=1),
-            nn.GroupNorm(8, 128),
+            nn.Conv2d(cfg.conv2_ch, cfg.conv3_ch, kernel_size=cfg.conv_kernel, padding=cfg.conv_pad),
+            nn.GroupNorm(cfg.norm_groups, cfg.conv3_ch),
             nn.SiLU(),
         )
         pool = nn.Sequential(
-            nn.AdaptiveAvgPool2d((4, 2)),
+            nn.AdaptiveAvgPool2d((cfg.pool_h, cfg.pool_w)),
             nn.Flatten(),
-            nn.Linear(128 * 4 * 2, 256),
-            nn.LayerNorm(256),
+            nn.Linear(cfg.conv3_ch * cfg.pool_h * cfg.pool_w, cfg.joint_dim),
+            nn.LayerNorm(cfg.joint_dim),
             nn.SiLU(),
         )
         return conv, pool
 
     @staticmethod
-    def _build_scalar_encoder(scalar_dim: int) -> tuple[nn.Sequential, nn.Sequential]:
+    def _build_scalar_encoder(scalar_dim: int, cfg: ModelConfig) -> tuple[nn.Sequential, nn.Sequential]:
         """Build scalar MLP and joint spatial+scalar fusion MLP."""
         scalar_mlp = nn.Sequential(
-            nn.Linear(scalar_dim, 128),
-            nn.LayerNorm(128),
+            nn.Linear(scalar_dim, cfg.scalar_hidden),
+            nn.LayerNorm(cfg.scalar_hidden),
             nn.SiLU(),
-            nn.Linear(128, 128),
+            nn.Linear(cfg.scalar_hidden, cfg.scalar_hidden),
             nn.SiLU(),
         )
         joint_mlp = nn.Sequential(
-            nn.Linear(256 + 128, 256),
-            nn.LayerNorm(256),
+            nn.Linear(cfg.joint_dim + cfg.scalar_hidden, cfg.joint_dim),
+            nn.LayerNorm(cfg.joint_dim),
             nn.SiLU(),
         )
         return scalar_mlp, joint_mlp
 
-    def _build_heads(self) -> None:
+    def _build_heads(self, cfg: ModelConfig) -> None:
         """Construct card, conditioned tile-heatmap, and value output heads."""
-        self.card_head = nn.Linear(256, NUM_CARD_ACTIONS)
-        self.card_embed = nn.Embedding(NUM_CARD_ACTIONS, 32)
-        self.joint_spatial_proj = nn.Linear(256 + 32, 32)
-        self.map_reduce = nn.Conv2d(128, 32, kernel_size=1)
+        self.card_head = nn.Linear(cfg.joint_dim, NUM_CARD_ACTIONS)
+        self.card_embed = nn.Embedding(NUM_CARD_ACTIONS, cfg.card_embed_dim)
+        self.joint_spatial_proj = nn.Linear(cfg.joint_dim + cfg.card_embed_dim, cfg.spatial_cond_dim)
+        self.map_reduce = nn.Conv2d(cfg.conv3_ch, cfg.spatial_cond_dim, kernel_size=1)
         self.tile_decoder = nn.Sequential(
-            nn.Conv2d(64, 48, kernel_size=3, padding=1),
+            nn.Conv2d(
+                cfg.spatial_cond_dim + cfg.spatial_cond_dim,
+                cfg.tile_hidden_ch,
+                kernel_size=cfg.conv_kernel,
+                padding=cfg.conv_pad,
+            ),
             nn.SiLU(),
-            nn.Conv2d(48, 1, kernel_size=1),
+            nn.Conv2d(cfg.tile_hidden_ch, 1, kernel_size=1),
         )
         self.value_head = nn.Sequential(
-            nn.Linear(256, 128),
+            nn.Linear(cfg.joint_dim, cfg.value_hidden),
             nn.SiLU(),
-            nn.Linear(128, 1),
+            nn.Linear(cfg.value_hidden, 1),
         )
 
-    def _init_weights(self) -> None:
+    def _init_weights(self, cfg: ModelConfig) -> None:
         """Initialize all layers from blank orthogonal weights."""
-        self.apply(lambda m: _ortho_init(m, gain=1.414))
-        _ortho_init(self.card_head, gain=0.01)
-        _ortho_init(self.tile_decoder[-1], gain=0.01)
-        _ortho_init(self.value_head[-1], gain=1.0)
+        self.apply(lambda m: _ortho_init(m, gain=cfg.ortho_gain))
+        _ortho_init(self.card_head, gain=cfg.head_gain)
+        _ortho_init(self.tile_decoder[-1], gain=cfg.head_gain)
+        _ortho_init(self.value_head[-1], gain=cfg.value_gain)
 
     def count_parameters(self) -> int:
         """Return total number of trainable scalar parameters."""
@@ -127,7 +161,7 @@ class ClashPolicyNet(nn.Module):
     def card_logits(self, joint: torch.Tensor, card_mask: torch.Tensor) -> torch.Tensor:
         """Compute masked logits over the 4 card slots and WAIT action."""
         logits = self.card_head(joint)
-        masked: torch.Tensor = logits.masked_fill(~card_mask, -1e9)
+        masked: torch.Tensor = logits.masked_fill(~card_mask, MASK_FILL_VALUE)
         return masked
 
     def tile_logits(
@@ -141,13 +175,13 @@ class ClashPolicyNet(nn.Module):
         b = feat_map.shape[0]
         c_emb = self.card_embed(card_action)
         cond = torch.relu(self.joint_spatial_proj(torch.cat([joint, c_emb], dim=-1)))
-        cond_map = cond.view(b, 32, 1, 1).expand(-1, -1, self.arena_h, self.arena_w)
+        cond_map = cond.view(b, self.config.spatial_cond_dim, 1, 1).expand(-1, -1, self.arena_h, self.arena_w)
         reduced = torch.relu(self.map_reduce(feat_map))
         logits = self.tile_decoder(torch.cat([reduced, cond_map], dim=1)).view(b, self.num_tiles)
 
         # Select per-sample valid tile mask for the chosen card
         chosen_mask = tile_mask[torch.arange(b, device=tile_mask.device), card_action]
-        masked: torch.Tensor = logits.masked_fill(~chosen_mask, -1e9)
+        masked: torch.Tensor = logits.masked_fill(~chosen_mask, MASK_FILL_VALUE)
         return masked
 
     def forward_action_and_value(  # noqa: PLR0913, PLR0917 — Gymnasium actor-critic API requires these 7 args
@@ -210,7 +244,7 @@ class ClashPolicyNet(nn.Module):
             if bool(playable.any()):
                 feat_map, joint = self.encode(grid, scalars)
                 c_probs = out["card_probs"][0, :HAND_SIZE].clone()
-                c_probs[~playable] = -1.0
+                c_probs[~playable] = UNPLAYABLE_PROB
                 best_card = torch.argmax(c_probs).unsqueeze(0)
                 t_logits = self.tile_logits(feat_map, joint, best_card, tile_mask)
                 out["preview_heatmap"] = torch.softmax(t_logits, dim=-1).view(self.arena_h, self.arena_w)

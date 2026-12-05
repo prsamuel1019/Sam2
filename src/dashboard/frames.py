@@ -11,10 +11,14 @@ import torch
 from src.dashboard.schemas import ArenaFrame, HandCardMeta, SpellFrame, TowerFrame, UnitFrame
 from src.env.cards import CARD_DB, get_card
 from src.env.cr_sim import MATCH_DURATION, OVERTIME_DURATION, ClashRoyaleSimEnv
+from src.env.sim.constants import DOUBLE_ELIXIR_TIME
 from src.env.state_encoder import UnitSnapshot
 from src.live.vision_extractor import VisionObservation
 from src.model.policy_net import ClashPolicyNet
 from src.spec import ARENA_W
+
+LIVE_TANK_MIN_HP: float = 1800.0
+LIVE_SWARM_MAX_HP: float = 450.0
 
 FALLBACK_CARD_META: HandCardMeta = {
     "name": "",
@@ -143,7 +147,7 @@ def build_sim_frame(
         "elixir": round(float(env.player_elixir), 2),
         "match_time": round(float(env.match_time), 1),
         "time_remaining": round(max(0.0, total_dur - env.match_time), 1),
-        "is_double_elixir": bool(env.match_time >= 120.0 or env.in_overtime),
+        "is_double_elixir": bool(env.match_time >= DOUBLE_ELIXIR_TIME or env.in_overtime),
         "opponent_policy": env.active_opp_policy,
         "hand": hand_before,
         "hand_meta": hand_metadata(hand_before),
@@ -164,9 +168,9 @@ def build_sim_frame(
 
 def _live_unit_meta(u: UnitSnapshot) -> tuple[str, str]:
     """Infer display label and role icon for a live OpenCV-detected unit."""
-    if u.hp >= 1800:
+    if u.hp >= LIVE_TANK_MIN_HP:
         return ("Ally Tank" if u.team == 0 else "Enemy Tank"), "tank"
-    if u.hp <= 450:
+    if u.hp <= LIVE_SWARM_MAX_HP:
         return ("Ally Swarm" if u.team == 0 else "Enemy Swarm"), "swarm"
     return ("Ally" if u.team == 0 else "Enemy"), "troop"
 

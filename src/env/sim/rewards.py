@@ -8,6 +8,8 @@ import numpy as np
 
 from src.env.sim.constants import (
     DEFAULT_REWARD_CFG,
+    DEFENSE_FAR_DIST,
+    DEFENSE_NEAR_DIST,
     MATCH_DURATION,
     OPP_HALF_Y,
     OVERTIME_DURATION,
@@ -135,8 +137,8 @@ def defense_proximity_bonus(
                 nearest = d
     if nearest is None:
         return 0.0
-    if nearest <= 6.0:
+    if nearest <= DEFENSE_NEAR_DIST:
         return cfg.defense_near_bonus
-    if nearest > 9.5:
+    if nearest > DEFENSE_FAR_DIST:
         return cfg.defense_far_penalty
     return 0.0

@@ -14,6 +14,9 @@ from src.config import DEFAULT_CALIB_PATH
 from src.live.win32 import WindowInfo, find_clash_window
 
 SAFE_SERIAL_RE = re.compile(r"^[A-Za-z0-9.:_-]{1,64}$")
+RECT_COORD_BOUND: int = 16384
+BRIGHT_COL_THRESHOLD: float = 12.0
+RGB_CHANNELS: int = 3
 
 __all__ = [
     "DEFAULT_CALIB_PATH",
@@ -58,7 +61,12 @@ class CalibrationSchema(BaseModel):
     @classmethod
     def _check_rect(cls, v: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
         x, y, w, h = v
-        if not (-16384 <= x <= 16384 and -16384 <= y <= 16384 and 1 <= w <= 16384 and 1 <= h <= 16384):
+        if not (
+            -RECT_COORD_BOUND <= x <= RECT_COORD_BOUND
+            and -RECT_COORD_BOUND <= y <= RECT_COORD_BOUND
+            and 1 <= w <= RECT_COORD_BOUND
+            and 1 <= h <= RECT_COORD_BOUND
+        ):
             raise ValueError(f"Invalid window_rect bounds: {v!r}")
         return v
 
@@ -134,7 +142,11 @@ def detect_playfield_rect(frame_bgr: np.ndarray) -> tuple[int, int, int, int]:
     if fw <= pw + 4:
         return x0, y0, pw, ph
     band = frame_bgr[fh // 8 : (7 * fh) // 8]
-    bright = band.mean(axis=(0, 2)) > 12.0 if band.ndim == 3 else band.mean(axis=0) > 12.0
+    bright = (
+        band.mean(axis=(0, 2)) > BRIGHT_COL_THRESHOLD
+        if band.ndim == RGB_CHANNELS
+        else band.mean(axis=0) > BRIGHT_COL_THRESHOLD
+    )
     padded = np.concatenate(([False], bright, [False]))
     edges = np.flatnonzero(padded[1:] != padded[:-1]).reshape(-1, 2)
     if len(edges) == 0:
