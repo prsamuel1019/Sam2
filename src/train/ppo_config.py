@@ -40,6 +40,7 @@ class PPOConfig:
     ckpt_dir: Path = Path("checkpoints")
     log_dir: Path = Path("logs")
     seed: int = 42
+    resume: bool = False
 
 
 @dataclass

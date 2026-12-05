@@ -2,24 +2,30 @@
 
 from __future__ import annotations
 
+import logging
+import os
+import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from src.config import CKPT_DIR, LOGS_DIR, STATIC_DIR, TEMPLATE_DIR, Settings
 from src.dashboard.routes import router as api_router
-from src.dashboard.security import add_security_headers
+from src.dashboard.security import CSRF_TOKEN, add_security_headers
 from src.dashboard.state import DeckStore
 from src.dashboard.streaming import router as ws_router
 
-ROOT_DIR = Path(__file__).resolve().parents[2]
-STATIC_DIR = Path(__file__).resolve().parent / "static"
-LOGS_DIR = ROOT_DIR / "logs"
-CKPT_DIR = ROOT_DIR / "checkpoints"
-TEMPLATE_DIR = ROOT_DIR / "data" / "card_templates"
+logger = logging.getLogger(__name__)
+
+
+def _allowed_hosts() -> list[str]:
+    """Return allowed Host headers from DASHBOARD_ALLOWED_HOSTS or safe loopback defaults."""
+    return list(Settings.from_env().allowed_hosts)
 
 
 @asynccontextmanager
@@ -31,18 +37,33 @@ async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
 
 def create_app() -> FastAPI:
-    """Construct and configure the FastAPI dashboard application."""
-    application = FastAPI(title="Clash Royale From-Scratch AI Dashboard", lifespan=_lifespan)
+    """Construct and configure the hardened FastAPI dashboard application."""
+    debug_docs = os.environ.get("DASHBOARD_DEBUG") == "1"
+    application = FastAPI(
+        title="Clash Royale From-Scratch AI Dashboard",
+        lifespan=_lifespan,
+        docs_url="/docs" if debug_docs else None,
+        redoc_url="/redoc" if debug_docs else None,
+        openapi_url="/openapi.json" if debug_docs else None,
+    )
     application.state.deck_store = DeckStore()
     application.state.static_dir = STATIC_DIR
     application.state.logs_dir = LOGS_DIR
     application.state.ckpt_dir = CKPT_DIR
     application.state.template_dir = TEMPLATE_DIR
+    application.state.csrf_token = CSRF_TOKEN
 
+    @application.exception_handler(Exception)
+    async def _unhandled_exception(_request: Request, exc: Exception) -> JSONResponse:
+        """Return generic 500 response with request_id without leaking tracebacks."""
+        req_id = uuid.uuid4().hex[:12]
+        logger.exception("Unhandled error request_id=%s: %s", req_id, exc)
+        return JSONResponse({"ok": False, "error": "Internal error", "request_id": req_id}, status_code=500)
+
+    application.add_middleware(TrustedHostMiddleware, allowed_hosts=_allowed_hosts())
     application.add_middleware(GZipMiddleware, minimum_size=500)
     application.middleware("http")(add_security_headers)
     application.mount("/static", StaticFiles(directory=str(STATIC_DIR), check_dir=False), name="static")
-    application.mount("/logs", StaticFiles(directory=str(LOGS_DIR), check_dir=False), name="logs")
     application.include_router(api_router)
     application.include_router(ws_router)
     return application

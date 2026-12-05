@@ -27,14 +27,14 @@ def test_adb_screencap_branches(monkeypatch: pytest.MonkeyPatch) -> None:
     assert ok
     monkeypatch.setattr(screen_capture.shutil, "which", lambda _n: "/usr/bin/adb")
     monkeypatch.setattr(
-        screen_capture.subprocess,
-        "run",
+        screen_capture,
+        "run_fixed",
         lambda *_a, **_kw: types.SimpleNamespace(returncode=0, stdout=png_buf.tobytes()),
     )
     assert cap.grab_bgr().shape == (64, 36, 3)
     monkeypatch.setattr(
-        screen_capture.subprocess,
-        "run",
+        screen_capture,
+        "run_fixed",
         lambda *_a, **_kw: types.SimpleNamespace(returncode=1, stdout=b""),
     )
     assert cap.grab_bgr().shape == (1920, 1080, 3)

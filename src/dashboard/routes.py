@@ -8,11 +8,12 @@ from pathlib import Path
 from typing import Annotated
 
 import torch
-from fastapi import APIRouter, Depends, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
 from src.dashboard.model_loader import load_best_model
 from src.dashboard.schemas import CaptureTemplateRequest, DeckUpdateRequest
+from src.dashboard.security import CSRF_TOKEN
 from src.dashboard.state import DeckStore, get_deck_store
 from src.env.cards import CARD_DB, PLAYER_DEFAULT_DECK
 from src.live.calibration import EmulatorCalibration, find_clash_window
@@ -23,13 +24,43 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 DeckStoreDep = Annotated[DeckStore, Depends(get_deck_store)]
 DECK_SIZE: int = 8
+ALLOWED_CHART_NAMES: frozenset[str] = frozenset({"training_curves", "baseline_comparison"})
+
+
+def _load_baselines(eval_path: Path) -> list[dict[str, object]]:
+    """Read baseline_eval.json safely, returning [] on missing or malformed JSON."""
+    if not eval_path.exists():
+        return []
+    try:
+        data = json.loads(eval_path.read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else []
+    except (OSError, json.JSONDecodeError) as exc:
+        logger.warning("Unable to parse baseline eval JSON %s: %s", eval_path, exc)
+        return []
 
 
 @router.get("/")
-def index(request: Request) -> FileResponse:
-    """Serve the accessible Clash Royale War Room dashboard."""
+def index(request: Request) -> HTMLResponse:
+    """Serve the accessible Clash Royale War Room dashboard with per-process CSRF token."""
     static_dir: Path = request.app.state.static_dir
-    return FileResponse(static_dir / "index.html")
+    html = (static_dir / "index.html").read_text(encoding="utf-8")
+    token = str(getattr(request.app.state, "csrf_token", CSRF_TOKEN))
+    rendered = html.replace('name="csrf-token" content=""', f'name="csrf-token" content="{token}"')
+    resp = HTMLResponse(content=rendered)
+    resp.set_cookie(key="csrf_token", value=token, httponly=False, samesite="strict", path="/")
+    return resp
+
+
+@router.get("/api/charts/{name}")
+def get_chart(name: str, request: Request) -> FileResponse:
+    """Serve allow-listed training and benchmark PNG charts from logs_dir."""
+    if name not in ALLOWED_CHART_NAMES:
+        raise HTTPException(status_code=404, detail="Chart not found")
+    logs_dir: Path = request.app.state.logs_dir
+    chart_path = logs_dir / f"{name}.png"
+    if not chart_path.exists():
+        raise HTTPException(status_code=404, detail="Chart not generated yet")
+    return FileResponse(chart_path, media_type="image/png")
 
 
 @router.get("/api/status")
@@ -38,8 +69,7 @@ def status(request: Request, store: DeckStoreDep) -> JSONResponse:
     ckpt_dir: Path = request.app.state.ckpt_dir
     logs_dir: Path = request.app.state.logs_dir
     model, ckpt_name = load_best_model(ckpt_dir)
-    eval_path = logs_dir / "baseline_eval.json"
-    baselines = json.loads(eval_path.read_text(encoding="utf-8")) if eval_path.exists() else []
+    baselines = _load_baselines(logs_dir / "baseline_eval.json")
     win_info = find_clash_window()
     return JSONResponse(
         {
@@ -50,7 +80,7 @@ def status(request: Request, store: DeckStoreDep) -> JSONResponse:
             "has_baseline_chart": (logs_dir / "baseline_comparison.png").exists(),
             "baselines": baselines,
             "active_deck": store.get_deck(),
-            "detected_window": win_info["title"] if win_info else None,
+            "window_detected": win_info is not None,
         }
     )
 

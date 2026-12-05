@@ -28,12 +28,12 @@ def test_adb_mode_tap_cooldown_and_missing_binary(monkeypatch: pytest.MonkeyPatc
     calls: list[list[str]] = []
     monkeypatch.setattr(adb_mod, "_resolve_adb_path", lambda: "/usr/bin/adb")
     monkeypatch.setattr(
-        adb_mod.subprocess, "run", lambda cmd, **_kw: (calls.append(cmd), types.SimpleNamespace(returncode=0))[1]
+        adb_mod, "run_fixed", lambda cmd, **_kw: (calls.append(cmd), types.SimpleNamespace(returncode=0))[1]
     )
     assert ctrl.connect() is True and ctrl.play_card(0, 8, 22) is True
     assert ctrl.play_card(1, 8, 22) is False and len(calls) == 3
 
-    monkeypatch.setattr(adb_mod.subprocess, "run", lambda *_a, **_kw: types.SimpleNamespace(returncode=1))
+    monkeypatch.setattr(adb_mod, "run_fixed", lambda *_a, **_kw: types.SimpleNamespace(returncode=1))
     assert ctrl.connect() is False
     monkeypatch.setattr(adb_mod.shutil, "which", lambda _n: None)
     with pytest.raises(FileNotFoundError):

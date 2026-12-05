@@ -45,12 +45,39 @@ def _record_episode_completions(
                 state.recent_wins.append(1.0 if infos["winner"][env_i] == 0 else 0.0)
 
 
+def _bootstrap_truncated_rewards(
+    model: ClashPolicyNet,
+    step_out: tuple[npt.NDArray[np.float64], npt.NDArray[np.bool_], npt.NDArray[np.bool_], dict[str, object]],
+    gamma: float,
+    device: torch.device,
+) -> npt.NDArray[np.float64]:
+    """Add gamma * V(final_observation) on time-limit truncated non-terminal steps."""
+    rewards, terms, truncs, infos = step_out
+    final_obs = infos.get("final_observation")
+    if final_obs is None or not isinstance(final_obs, (list, tuple, np.ndarray)):
+        return rewards
+    adjusted = rewards.copy()
+    for env_i in range(len(truncs)):
+        if not (truncs[env_i] and not terms[env_i]):
+            continue
+        obs_i = final_obs[env_i]
+        if not isinstance(obs_i, dict):
+            continue
+        with torch.no_grad():
+            g_f = torch.from_numpy(obs_i["grid"]).unsqueeze(0).to(device)
+            s_f = torch.from_numpy(obs_i["scalars"]).unsqueeze(0).to(device)
+            _, joint_f = model.encode(g_f, s_f)
+            adjusted[env_i] += gamma * float(model.value_head(joint_f).item())
+    return adjusted
+
+
 def collect_rollout(
     envs: gym.vector.SyncVectorEnv,
     model: ClashPolicyNet,
     buf: RolloutBuffer,
     state: RolloutState,
     device: torch.device,
+    gamma: float = 0.99,
 ) -> None:
     """Collect num_steps across vectorized environments into RolloutBuffer."""
     model.eval()
@@ -78,8 +105,9 @@ def collect_rollout(
         truncs: npt.NDArray[np.bool_]
         next_obs, rewards, terms, truncs, infos = envs.step(actions)
         state.obs = next_obs
+        boot_rewards = _bootstrap_truncated_rewards(model, (rewards, terms, truncs, infos), gamma, device)
         dones = np.logical_or(terms, truncs)
-        buf.reward[step] = torch.from_numpy(rewards).float().to(device)
+        buf.reward[step] = torch.from_numpy(boot_rewards).float().to(device)
         state.next_done = torch.from_numpy(dones.astype(np.float32)).to(device)
         state.ep_returns += rewards
         _record_episode_completions(dones, infos, state)
@@ -136,6 +164,7 @@ def ppo_update(
     flat_batch: tuple[torch.Tensor, ...],
     bc_tensors: tuple[torch.Tensor, ...] | None,
     config: PPOConfig,
+    rng: np.random.Generator | None = None,
 ) -> tuple[float, float, float]:
     """Run PPO clipped policy/value minibatch updates and return mean losses."""
     f_grid, f_scal, f_cmask, f_tmask, f_cact, f_tact, f_logp, f_adv, f_ret = flat_batch
@@ -143,10 +172,11 @@ def ppo_update(
     batch_size = f_grid.shape[0]
     model.train()
     inds = np.arange(batch_size)
+    shuffle_rng = rng if rng is not None else np.random.default_rng(config.seed)
     pg_losses, v_losses, ent_losses = [], [], []
 
     for _ in range(config.update_epochs):
-        np.random.shuffle(inds)
+        shuffle_rng.shuffle(inds)
         for start in range(0, batch_size, config.minibatch_size):
             mb = inds[start : start + config.minibatch_size]
             out = model.forward_action_and_value(

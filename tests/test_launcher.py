@@ -34,13 +34,17 @@ def test_auto_launcher_lifecycle(monkeypatch: pytest.MonkeyPatch) -> None:
     """Verify port termination, dashboard spawn, URL safety, and main launcher."""
     orig_port_open = auto_launcher.is_port_open
     monkeypatch.setattr(auto_launcher, "is_port_open", lambda _h="127.0.0.1", _p=8000: True)
-    fake_proc = types.SimpleNamespace(terminated=False, terminate=lambda: setattr(fake_proc, "terminated", True))
+    fake_proc = types.SimpleNamespace(
+        terminated=False,
+        cmdline=lambda: ["python", "-m", "uvicorn", "src.dashboard.app:app"],
+        terminate=lambda: setattr(fake_proc, "terminated", True),
+    )
     conn = types.SimpleNamespace(laddr=types.SimpleNamespace(port=8000), pid=4321)
     monkeypatch.setattr(auto_launcher.psutil, "net_connections", lambda **_kw: [conn])
     monkeypatch.setattr(auto_launcher.psutil, "Process", lambda _pid: fake_proc)
     monkeypatch.setattr(
-        auto_launcher.subprocess,
-        "Popen",
+        auto_launcher,
+        "popen_fixed",
         lambda *_a, **_kw: types.SimpleNamespace(wait=lambda: 0, terminate=lambda: None),
     )
     assert auto_launcher.ensure_dashboard_running(port=8000, force_restart=True) is not None

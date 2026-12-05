@@ -9,7 +9,7 @@
 | `src/model/` | `policy_net.py` | From-scratch `ClashPolicyNet` (`690,183` params): Conv2D spatial encoder, scalar MLP, card head (`5`), card-conditioned tile head (`576`), and value critic |
 | `src/train/` | `heuristics.py`, `bc_data.py`, `train_bc.py`, `ppo_config.py`, `ppo_io.py`, `ppo_algo.py`, `train_ppo.py`, `eval_baselines.py` | Scripted teacher rules, BC dataset/training, PPO rollout/GAE/update pipeline, and multi-baseline evaluation |
 | `src/live/` | `win32.py`, `calibration.py`, `screen_capture.py`, `vision_constants.py`, `vision_detectors.py`, `vision_extractor.py`, `adb_controller.py`, `auto_launcher.py` | Platform-guarded Win32 windowing, MSS/ADB screen capture, OpenCV board/hand/elixir extraction, and Win32/ADB card drops |
-| `src/dashboard/` | `app.py`, `security.py`, `schemas.py`, `state.py`, `model_loader.py`, `frames.py`, `routes.py`, `streaming.py`, `static/` | FastAPI app factory, CSP/CORS/body-size middleware, WS origin checks, REST endpoints, and live WebSocket arena HUD |
+| `src/dashboard/` | `app.py`, `security.py`, `schemas.py`, `state.py`, `model_loader.py`, `frames.py`, `routes.py`, `streaming.py`, `static/` | FastAPI app factory, CSP/TrustedHost/CSRF/body-size middleware, WS origin & rate checks, REST endpoints, and live WebSocket arena HUD |
 
 ## Data Flow
 

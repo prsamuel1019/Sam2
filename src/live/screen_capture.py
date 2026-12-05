@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import importlib
+import logging
 import shutil
-import subprocess
 from types import ModuleType
 from typing import Protocol
 
@@ -19,7 +19,10 @@ from src.live.calibration import (
     detect_playfield_rect,
     find_clash_window,
 )
+from src.live.safe_proc import SubprocessError, run_fixed
 from src.live.win32 import enable_dpi_awareness
+
+logger = logging.getLogger(__name__)
 
 
 class _MSSHandle(Protocol):
@@ -70,16 +73,14 @@ class ScreenCapture:
         adb_exe = shutil.which("adb")
         if adb_exe is None:
             raise FileNotFoundError("adb executable not found on PATH")
-        proc = subprocess.run(  # nosec B603 - fixed arg list; resolved adb path and validated serial
-            [adb_exe, "-s", self.calib.adb_serial, "exec-out", "screencap", "-p"],
-            capture_output=True,
-            timeout=3,
-            check=False,
-        )
-        if proc.returncode == 0 and proc.stdout:
-            img = cv2.imdecode(np.frombuffer(proc.stdout, dtype=np.uint8), cv2.IMREAD_COLOR)
-            if img is not None:
-                return img
+        try:
+            proc = run_fixed([adb_exe, "-s", self.calib.adb_serial, "exec-out", "screencap", "-p"], timeout=3.0)
+            if proc.returncode == 0 and isinstance(proc.stdout, bytes) and proc.stdout:
+                img = cv2.imdecode(np.frombuffer(proc.stdout, dtype=np.uint8), cv2.IMREAD_COLOR)
+                if img is not None:
+                    return img
+        except (SubprocessError, OSError, ValueError) as exc:
+            logger.warning("ADB screencap failed: %s", exc)
         return np.zeros((self.calib.adb_height, self.calib.adb_width, 3), dtype=np.uint8)
 
     def _grab_window_bgr(self) -> np.ndarray:

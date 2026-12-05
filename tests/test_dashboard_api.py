@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from src.dashboard.app import app
 from src.dashboard.frames import _live_unit_meta
 from src.dashboard.model_loader import load_best_model
+from src.dashboard.security import CSRF_TOKEN
 from src.dashboard.state import get_template_dir
 from src.env.cards import PLAYER_DEFAULT_DECK
 from src.env.state_encoder import UnitSnapshot
@@ -31,11 +32,11 @@ def test_index_status_and_cards(client: TestClient) -> None:
 
 
 def test_status_returns_200_on_non_windows(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Verify GET /api/status returns 200 with detected_window=None on Linux."""
+    """Verify GET /api/status returns 200 with window_detected=False on Linux."""
     monkeypatch.setattr(sys, "platform", "linux")
     res = client.get("/api/status")
     assert res.status_code == 200
-    assert res.json()["detected_window"] is None
+    assert res.json()["window_detected"] is False
 
 
 @pytest.mark.parametrize(
@@ -48,7 +49,7 @@ def test_status_returns_200_on_non_windows(client: TestClient, monkeypatch: pyte
 )
 def test_api_deck_validation(client: TestClient, payload: dict[str, list[str]], expected_status: int) -> None:
     """Verify /api/deck validates deck size, card names, and persists valid decks."""
-    res = client.post("/api/deck", json=payload)
+    res = client.post("/api/deck", json=payload, headers={"X-CSRF-Token": CSRF_TOKEN})
     assert res.status_code == expected_status
     if expected_status == 200:
         assert client.get("/api/cards").json()["active_deck"] == payload["deck"]
@@ -65,7 +66,14 @@ def test_capture_template_input_validation(
     client: TestClient, payload: dict[str, object], expected_status: int
 ) -> None:
     """Verify /api/capture_template rejects out-of-range slots and unknown cards."""
-    assert client.post("/api/capture_template", json=payload).status_code == expected_status
+    assert (
+        client.post(
+            "/api/capture_template",
+            json=payload,
+            headers={"X-CSRF-Token": CSRF_TOKEN},
+        ).status_code
+        == expected_status
+    )
 
 
 def test_capture_template_no_error_leak_and_success(
@@ -84,7 +92,11 @@ def test_capture_template_no_error_leak_and_success(
             pass
 
     monkeypatch.setattr("src.dashboard.routes.ScreenCapture", BrokenCap)
-    res_err = client.post("/api/capture_template", json={"slot": 0, "card_name": "Knight"})
+    res_err = client.post(
+        "/api/capture_template",
+        json={"slot": 0, "card_name": "Knight"},
+        headers={"X-CSRF-Token": CSRF_TOKEN},
+    )
     assert res_err.status_code == 400
     assert "INTERNAL_SECRET_DIAGNOSTIC_PATH" not in res_err.text
 
@@ -94,7 +106,11 @@ def test_capture_template_no_error_leak_and_success(
 
     monkeypatch.setattr("src.dashboard.routes.ScreenCapture", GoodCap)
     monkeypatch.setattr(app.state, "template_dir", tmp_path)
-    res_ok = client.post("/api/capture_template", json={"slot": 0, "card_name": "Knight"})
+    res_ok = client.post(
+        "/api/capture_template",
+        json={"slot": 0, "card_name": "Knight"},
+        headers={"X-CSRF-Token": CSRF_TOKEN},
+    )
     assert res_ok.status_code == 200
     assert res_ok.json()["saved"] == "Knight.png"
 
@@ -125,3 +141,35 @@ def test_get_template_dir() -> None:
     mock_req = MagicMock()
     mock_req.app.state.template_dir = Path("data/card_templates")
     assert get_template_dir(mock_req) == Path("data/card_templates")
+
+
+def test_charts_allowlist_and_disabled_surfaces(client: TestClient) -> None:
+    """Verify allow-listed chart route and disabled /logs + /docs endpoints."""
+    res_bad = client.get("/api/charts/not_allowed")
+    assert res_bad.status_code == 404
+    res_logs = client.get("/logs/training_metrics.csv")
+    assert res_logs.status_code == 404
+    res_docs = client.get("/docs")
+    assert res_docs.status_code == 404
+    res_chart = client.get("/api/charts/training_curves")
+    assert res_chart.status_code in (200, 404)
+
+
+def test_baseline_eval_invalid_json_and_unhandled_500(tmp_path: Path) -> None:
+    """Verify _read_baseline_eval handles corrupt JSON and global exception handler returns 500."""
+    from fastapi import Request
+
+    from src.dashboard import app as app_mod
+    from src.dashboard import routes
+
+    bad_json = tmp_path / "baseline_eval.json"
+    bad_json.write_text("{corrupt", encoding="utf-8")
+    assert routes._load_baselines(bad_json) == []
+    assert routes._load_baselines(tmp_path / "missing.json") == []
+
+    import asyncio
+
+    scope = {"type": "http", "method": "GET", "path": "/boom", "headers": []}
+    handler = app_mod.app.exception_handlers[Exception]
+    resp = asyncio.run(handler(Request(scope), RuntimeError("boom")))  # type: ignore[arg-type]
+    assert resp.status_code == 500

@@ -34,7 +34,7 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     enable_dpi_awareness()
     parser = argparse.ArgumentParser(description="Auto-calibrate Clash Royale emulator/PC window")
-    parser.add_argument("--save-preview", type=Path, default=Path("logs/calibration_preview.png"))
+    parser.add_argument("--save-preview", type=Path, default=Path("runtime/calibration_preview.png"))
     args = parser.parse_args()
 
     found = find_game_window()

@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from src.dashboard.app import app
+from src.dashboard.security import reset_rate_limits
 from src.env.cards import PLAYER_DEFAULT_DECK
 from src.env.cr_sim import ClashRoyaleSimEnv
 from src.model.policy_net import ClashPolicyNet
@@ -15,16 +16,18 @@ from src.model.policy_net import ClashPolicyNet
 
 @pytest.fixture
 def client() -> Iterator[TestClient]:
-    """Return a FastAPI TestClient bound to the dashboard app, with lifespan."""
-    with TestClient(app) as c:
+    """Return a FastAPI TestClient bound to loopback with lifespan."""
+    with TestClient(app, base_url="http://127.0.0.1:8000") as c:
         yield c
 
 
 @pytest.fixture(autouse=True)
 def reset_deck() -> Iterator[None]:
-    """Restore the default 8-card deck before and after every test."""
+    """Restore the default 8-card deck and rate limits before and after every test."""
+    reset_rate_limits()
     app.state.deck_store.set_deck(PLAYER_DEFAULT_DECK)
     yield
+    reset_rate_limits()
     app.state.deck_store.set_deck(PLAYER_DEFAULT_DECK)
 
 

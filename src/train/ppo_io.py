@@ -60,15 +60,16 @@ def save_training_plot(csv_path: Path, plot_path: Path) -> None:
 class MetricsLogger:
     """Handles CSV metric rows and periodic training curve exports."""
 
-    def __init__(self, log_dir: Path) -> None:
-        """Create log directory and initialize CSV header."""
+    def __init__(self, log_dir: Path, resume: bool = False) -> None:
+        """Create log directory and initialize or append to the CSV header."""
         self.log_dir = log_dir
         self.log_dir.mkdir(parents=True, exist_ok=True)
         self.csv_path = self.log_dir / "training_metrics.csv"
-        with self.csv_path.open("w", encoding="utf-8", newline="") as f:
-            csv.writer(f).writerow(
-                ["update", "timesteps", "mean_ep_reward", "win_rate", "policy_loss", "value_loss", "entropy", "sps"]
-            )
+        if not (resume and self.csv_path.exists()):
+            with self.csv_path.open("w", encoding="utf-8", newline="") as f:
+                csv.writer(f).writerow(
+                    ["update", "timesteps", "mean_ep_reward", "win_rate", "policy_loss", "value_loss", "entropy", "sps"]
+                )
 
     def log_update(
         self,

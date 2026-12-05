@@ -1,23 +1,26 @@
 # Security Policy & Threat Model
 
-## Scope & Architecture
-This project runs **locally on the user's workstation or local container** (`127.0.0.1:8000`) to simulate Clash Royale matches and mirror/control a local Clash Royale window.
+## Supported Versions
 
-## Implemented Controls
+| Version / Branch | Supported |
+|---|---|
+| `main` (current) | Yes |
+| Older commits | No |
 
-1. **Web & Transport Security (`src/dashboard/app.py`, `src/dashboard/security.py`, `src/dashboard/routes.py`, `src/dashboard/streaming.py`, `src/dashboard/static/*`)**
-   - **No `'unsafe-inline'` CSP:** All JavaScript and CSS live in external static files (`/static/app.js`, `/static/styles.css`); `Content-Security-Policy` enforces `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`.
-   - **Cross-Origin Isolation & Hardening Headers:** Sends `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Resource-Policy: same-origin`, `Permissions-Policy: camera=(), geolocation=(), microphone=()`, and `Referrer-Policy: strict-origin-when-cross-origin`.
-   - **No Permissive CORS:** Cross-origin API access is disabled (no `CORSMiddleware`).
-   - **WebSocket Origin Validation (CSWSH Defense):** `/ws/battle` validates the `Origin` header via `_is_allowed_ws_origin` (loopback `localhost`, `127.0.0.1`, `::1` only) and closes disallowed external origins with code `1008` before handshake acceptance.
-   - **Bounded Inputs & Safe Errors:** `/api/deck` and `/api/capture_template` enforce Pydantic length/range limits (`min_length=8, max_length=8`, `card_name` <= 40 chars, `slot` in `0..3`), reject oversized POST bodies (`> 8192` bytes -> `413`), and never return raw exception strings or tracebacks. Only `logs/` and `static/` are mounted (`checkpoints/` and `data/` are never exposed over HTTP).
+## Reporting a Vulnerability
 
-2. **Subprocess, Win32 & ADB Execution (`src/live/adb_controller.py`, `src/live/screen_capture.py`, `src/live/auto_launcher.py`, `src/live/win32.py`)**
-   - **No Shell Execution:** All subprocess invocations use fixed argument lists (`shell=False`), resolving binaries via `shutil.which("adb")` or `sys.executable`.
-   - **ADB Serial Validation:** `SAFE_SERIAL_RE` (`^[A-Za-z0-9.:_-]{1,64}$`) rejects shell metacharacters or option injection in both `ADBController` and `ScreenCapture`.
-   - **Platform-Guarded Win32 Calls:** All `ctypes.windll` / `WINFUNCTYPE` windowing and click calls are isolated in `src/live/win32.py` behind `sys.platform == "win32"` guards.
-   - **Safe Process Cleanup:** `auto_launcher.py` terminates prior dashboard listeners via `psutil.net_connections()` instead of inline PowerShell scripts.
+- **Private Reporting:** Open a [GitHub Private Security Advisory](https://github.com/sanjayforgit-oss/coc_vit/security/advisories/new) rather than filing a public issue.
+- **Response SLA:** Initial acknowledgment within **48 hours**; remediation target within **7 days** for critical/high findings.
+- **Scope:** Local FastAPI/WebSocket server (`src/dashboard`), live bridge (`src/live`), checkpoint loading (`src/dashboard/model_loader.py`), and simulator/training code (`src/env`, `src/train`).
+- **Out of Scope:** Third-party game clients/emulators, remote denial-of-service against user workstations outside loopback, or issues requiring local physical root access.
+- **Safe Harbor:** Good-faith security research following this policy will not face legal action.
 
-3. **Runtime Integrity & Container Hardening (`Dockerfile`, `docker-compose.yml`)**
-   - Parameter budget checks (`<10M` parameters) use explicit `ValueError` exceptions rather than `assert`, preserving enforcement under `python -O`.
-   - Containers run as non-root `appuser` (`/usr/sbin/nologin`), publish ports only on `127.0.0.1`, drop new privileges (`no-new-privileges:true`), and mount root filesystems `read_only: true` with `/tmp` tmpfs.
+## Threat Model & Implemented Controls
+
+| Asset | Threat | Mitigation | Verification Test |
+|---|---|---|---|
+| REST Mutating APIs (`/api/deck`, `/api/capture_template`) | CSRF, DNS rebinding, oversized bodies, spam | `TrustedHostMiddleware`, `Origin`/`Sec-Fetch-Site` check, per-process `X-CSRF-Token`, `Content-Type: application/json`, 8192-byte cap, 10 req/min rate limit | `test_security_csrf_origin_content_type_docs_and_rate_limit` |
+| WebSocket `/ws/battle` | CSWSH, live click hijack, DoS | Loopback `Origin` validation (empty `Origin` rejected in live mode), `ALLOW_LIVE_CONTROL=0` default kill-switch, CSRF on `set_autoplay`, `MAX_WS_CLIENTS=4` (1013), 1024 B command cap, 10 cmd/s bucket | `test_ws_rejects_disallowed_origin`, `test_ws_real_mode_autoplay_toggle` |
+| Subprocess / ADB / Win32 | Command injection, blind clicks, rogue process kill | Single audited `src/live/safe_proc.py` (`shell=False`, argv regex), `SAFE_SERIAL_RE`, Win32 pixel clamping to detected window rect, `uvicorn` cmdline check before terminate | `test_adb_mode_tap_cooldown_and_missing_binary`, `test_terminate_port_listeners` |
+| Filesystem & Information Disclosure | Exposure of `logs/`, screenshots, `/docs`, stack traces | Removed `/logs` mount; allow-listed `/api/charts/{name}`; disabled `/docs`/`/redoc`/`/openapi.json` by default; `window_detected` bool only; global exception handler | `test_security_csrf_origin_content_type_docs_and_rate_limit` |
+| Model Checkpoints & Budget | Tampered `.pt` weights, >10M param bypass | `checkpoints/SHA256SUMS` verification + `weights_only=True`; runtime `ValueError` `<10M` check preserved under `python -O` | `test_load_best_model_no_and_with_checkpoint`, `test_param_budget_enforced_under_optimize` |

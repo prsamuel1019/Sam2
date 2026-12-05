@@ -8,11 +8,11 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import numpy as np
+from pydantic import BaseModel, Field, field_validator, model_validator
 
+from src.config import DEFAULT_CALIB_PATH
 from src.live.win32 import WindowInfo, find_clash_window
 
-ROOT_DIR = Path(__file__).resolve().parents[2]
-DEFAULT_CALIB_PATH = ROOT_DIR / "data" / "calibration.json"
 SAFE_SERIAL_RE = re.compile(r"^[A-Za-z0-9.:_-]{1,64}$")
 
 __all__ = [
@@ -29,6 +29,46 @@ __all__ = [
     "tile_to_adb_coords",
     "tile_to_playfield_norm",
 ]
+
+
+class CalibrationSchema(BaseModel):
+    """Pydantic schema validating emulator calibration geometry and ADB serial."""
+
+    window_rect: tuple[int, int, int, int]
+    adb_serial: str
+    adb_width: int = Field(ge=1, le=10000)
+    adb_height: int = Field(ge=1, le=10000)
+    arena_norm: tuple[float, float, float, float]
+    elixir_bar_norm: tuple[float, float, float, float]
+    hand_slots_norm: tuple[
+        tuple[float, float, float, float],
+        tuple[float, float, float, float],
+        tuple[float, float, float, float],
+        tuple[float, float, float, float],
+    ]
+
+    @field_validator("adb_serial")
+    @classmethod
+    def _check_serial(cls, v: str) -> str:
+        if not SAFE_SERIAL_RE.match(v):
+            raise ValueError(f"Invalid ADB serial: {v!r}")
+        return v
+
+    @field_validator("window_rect")
+    @classmethod
+    def _check_rect(cls, v: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
+        x, y, w, h = v
+        if not (-16384 <= x <= 16384 and -16384 <= y <= 16384 and 1 <= w <= 16384 and 1 <= h <= 16384):
+            raise ValueError(f"Invalid window_rect bounds: {v!r}")
+        return v
+
+    @model_validator(mode="after")
+    def _check_norm_boxes(self) -> CalibrationSchema:
+        for box in [self.arena_norm, self.elixir_bar_norm, *self.hand_slots_norm]:
+            x1, y1, x2, y2 = box
+            if not (0.0 <= x1 < x2 <= 1.0 and 0.0 <= y1 < y2 <= 1.0):
+                raise ValueError(f"Normalized box out of 0..1 range: {box!r}")
+        return self
 
 
 @dataclass
@@ -49,31 +89,30 @@ class EmulatorCalibration:
     )
 
     def save(self, path: Path = DEFAULT_CALIB_PATH) -> None:
-        """Persist calibration settings to JSON."""
+        """Persist validated calibration settings atomically via temp file + os.replace."""
+        CalibrationSchema.model_validate(asdict(self))
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(asdict(self), indent=2), encoding="utf-8")
+        tmp_path = path.with_suffix(".tmp")
+        tmp_path.write_text(json.dumps(asdict(self), indent=2), encoding="utf-8")
+        tmp_path.replace(path)
 
     @classmethod
     def load(cls, path: Path = DEFAULT_CALIB_PATH) -> EmulatorCalibration:
-        """Load calibration settings from JSON or write defaults if absent."""
+        """Load and validate calibration settings from JSON or write defaults if absent."""
         if not path.exists():
             cfg = cls()
             cfg.save(path)
             return cfg
-        data = json.loads(path.read_text(encoding="utf-8"))
-        wr = data["window_rect"]
-        an = data["arena_norm"]
-        eb = data["elixir_bar_norm"]
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        validated = CalibrationSchema.model_validate(raw)
         return cls(
-            window_rect=(int(wr[0]), int(wr[1]), int(wr[2]), int(wr[3])),
-            adb_serial=str(data["adb_serial"]),
-            adb_width=int(data["adb_width"]),
-            adb_height=int(data["adb_height"]),
-            arena_norm=(float(an[0]), float(an[1]), float(an[2]), float(an[3])),
-            elixir_bar_norm=(float(eb[0]), float(eb[1]), float(eb[2]), float(eb[3])),
-            hand_slots_norm=tuple(
-                (float(s[0]), float(s[1]), float(s[2]), float(s[3])) for s in data["hand_slots_norm"]
-            ),
+            window_rect=validated.window_rect,
+            adb_serial=validated.adb_serial,
+            adb_width=validated.adb_width,
+            adb_height=validated.adb_height,
+            arena_norm=validated.arena_norm,
+            elixir_bar_norm=validated.elixir_bar_norm,
+            hand_slots_norm=validated.hand_slots_norm,
         )
 
 

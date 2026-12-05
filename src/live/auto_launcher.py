@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import logging
 import socket
-import subprocess
 import sys
 import time
 import webbrowser
@@ -13,11 +12,12 @@ from pathlib import Path
 
 import psutil
 
+from src.config import ROOT_DIR
 from src.live.calibration import find_clash_window
+from src.live.safe_proc import PopenProcess, popen_fixed
 from src.live.win32 import enable_dpi_awareness
 
 logger = logging.getLogger(__name__)
-ROOT_DIR = Path(__file__).resolve().parents[2]
 CHROME_CANDIDATES: tuple[str, ...] = (
     r"C:\Program Files\Google\Chrome\Application\chrome.exe",
     r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
@@ -32,18 +32,27 @@ def is_port_open(host: str = "127.0.0.1", port: int = 8000) -> bool:
 
 
 def _terminate_port_listeners(port: int) -> None:
-    """Safely terminate local TCP processes listening on the target port without shell calls."""
+    """Terminate only confirmed dashboard uvicorn processes listening on port."""
     seen_pids: set[int] = set()
     for conn in psutil.net_connections(kind="tcp"):
-        if conn.laddr and conn.laddr.port == port and conn.pid and conn.pid not in seen_pids:
-            seen_pids.add(conn.pid)
-            try:
-                psutil.Process(conn.pid).terminate()
-            except (psutil.Error, OSError):
-                continue
+        if not (conn.laddr and conn.laddr.port == port and conn.pid and conn.pid not in seen_pids):
+            continue
+        seen_pids.add(conn.pid)
+        try:
+            proc = psutil.Process(conn.pid)
+            cmdline = " ".join(proc.cmdline())
+            if "uvicorn" not in cmdline or "src.dashboard.app" not in cmdline:
+                logger.error("Refusing to terminate non-dashboard process pid=%d (%s)", conn.pid, cmdline)
+                raise RuntimeError(f"Port {port} is occupied by a non-dashboard process (pid={conn.pid})")
+            proc.terminate()
+        except psutil.AccessDenied as exc:
+            logger.error("Access denied inspecting/terminating pid=%d on port %d: %s", conn.pid, port, exc)
+            raise RuntimeError(f"Access denied terminating pid={conn.pid} on port {port}") from exc
+        except (psutil.NoSuchProcess, OSError):
+            continue
 
 
-def ensure_dashboard_running(port: int = 8000, force_restart: bool = False) -> subprocess.Popen[bytes] | None:
+def ensure_dashboard_running(port: int = 8000, force_restart: bool = False) -> PopenProcess | None:
     """Ensure the local FastAPI dashboard process is listening on port."""
     port_num = int(port)
     if not 1 <= port_num <= 65535:
@@ -53,8 +62,19 @@ def ensure_dashboard_running(port: int = 8000, force_restart: bool = False) -> s
             return None
         _terminate_port_listeners(port_num)
         time.sleep(0.5)
-    proc = subprocess.Popen(  # nosec B603 - fixed uvicorn module invocation with validated local port
-        [sys.executable, "-m", "uvicorn", "src.dashboard.app:app", "--host", "127.0.0.1", "--port", str(port_num)],
+    proc = popen_fixed(
+        [
+            sys.executable,
+            "-m",
+            "uvicorn",
+            "src.dashboard.app:app",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            str(port_num),
+            "--ws-max-size",
+            "4096",
+        ],
         cwd=str(ROOT_DIR),
     )
     for _ in range(30):
@@ -70,7 +90,7 @@ def open_chrome_dashboard(url: str) -> None:
         raise ValueError("Refusing to open non-local dashboard URL")
     for cp in CHROME_CANDIDATES:
         if Path(cp).exists():
-            subprocess.Popen([cp, url])  # nosec B603 - hardcoded browser path with validated local URL
+            popen_fixed([cp, url])
             return
     webbrowser.open(url)
 
@@ -100,9 +120,10 @@ def main() -> None:  # pragma: no cover
     parser = argparse.ArgumentParser(description="Plug-and-play Clash Royale AI Launcher")
     parser.add_argument("--watch", action="store_true", help="Wait until Clash Royale window opens, then open Chrome")
     parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--force-restart", action="store_true", help="Restart an existing dashboard process on port")
     args = parser.parse_args()
 
-    proc = ensure_dashboard_running(args.port, force_restart=True)
+    proc = ensure_dashboard_running(args.port, force_restart=args.force_restart)
     url = f"http://127.0.0.1:{args.port}/?mode=real"
     if not args.watch:
         logger.info("[Launcher] Dashboard ready -> opening Chrome at %s", url)

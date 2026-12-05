@@ -34,8 +34,9 @@ def run_ppo(config: PPOConfig) -> Path:
 
     bc_tensors = load_bc_tensors(config)
     optimizer = torch.optim.Adam(model.parameters(), lr=config.lr, eps=ADAM_EPS)
-    metrics = MetricsLogger(config.log_dir)
+    metrics = MetricsLogger(config.log_dir, resume=config.resume)
     ckpts = CheckpointManager(config.ckpt_dir)
+    rng = np.random.default_rng(config.seed)
 
     num_updates = max(1, config.total_timesteps // (config.num_envs * config.num_steps))
     buf = RolloutBuffer.allocate(config.num_steps, config.num_envs, device)
@@ -51,9 +52,11 @@ def run_ppo(config: PPOConfig) -> Path:
     start_time = time.time()
 
     for update in range(1, num_updates + 1):
-        collect_rollout(envs, model, buf, state, device)
+        collect_rollout(envs, model, buf, state, device, gamma=config.gamma)
         advantages, returns = compute_gae(model, buf, state, config, device)
-        pg_l, v_l, ent_l = ppo_update(model, optimizer, flatten_rollout(buf, advantages, returns), bc_tensors, config)
+        pg_l, v_l, ent_l = ppo_update(
+            model, optimizer, flatten_rollout(buf, advantages, returns), bc_tensors, config, rng=rng
+        )
 
         mean_ret = float(np.mean(state.recent_returns[-RECENT_WINDOW:])) if state.recent_returns else 0.0
         win_rate = float(np.mean(state.recent_wins[-RECENT_WINDOW:])) if state.recent_wins else 0.0

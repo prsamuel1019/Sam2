@@ -23,7 +23,7 @@ def _ortho_init(module: nn.Module, gain: float = 1.0) -> None:
 
 class ClashPolicyNet(nn.Module):
     """
-    From-scratch spatial-scalar Actor-Critic policy (<2M params, well under 10M limit).
+    From-scratch spatial-scalar Actor-Critic policy (~690K params, well under 10M limit).
 
     Uses blank random orthogonal initialization — zero pre-trained weights.
     """

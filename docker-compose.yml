@@ -1,12 +1,17 @@
 services:
   trainer:
     build: .
+    user: "10001:10001"
     command: >
       python -m src.train.train_ppo
       --timesteps 300000
       --num-envs 8
       --num-steps 128
     read_only: true
+    cap_drop:
+      - ALL
+    pids_limit: 256
+    mem_limit: 6g
     tmpfs:
       - /tmp
     security_opt:
@@ -25,8 +30,13 @@ services:
 
   dashboard:
     build: .
-    command: uvicorn src.dashboard.app:app --host 0.0.0.0 --port 8000
+    user: "10001:10001"
+    command: uvicorn src.dashboard.app:app --host 0.0.0.0 --port 8000 --ws-max-size 4096 --no-proxy-headers
     read_only: true
+    cap_drop:
+      - ALL
+    pids_limit: 128
+    mem_limit: 2g
     tmpfs:
       - /tmp
     security_opt:
@@ -34,6 +44,6 @@ services:
     ports:
       - "127.0.0.1:8000:8000"
     volumes:
-      - ./checkpoints:/app/checkpoints
-      - ./logs:/app/logs
-      - ./data:/app/data
+      - ./checkpoints:/app/checkpoints:ro
+      - ./logs:/app/logs:ro
+      - ./data:/app/data:ro

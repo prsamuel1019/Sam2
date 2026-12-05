@@ -25,7 +25,7 @@ A compact (**690,183 trainable parameters**, verified via `python -c "from src.m
   * **Stage 1 — Behavioral Cloning (`train_bc.py`):** Supports real human match recordings (`.jsonl` / `.npz`) or simulator demonstrations.
   * **Stage 2 — PPO Reinforcement Learning (`train_ppo.py`):** Fast `18×32` Gymnasium simulator (`src/env/cr_sim.py`) supporting `OPPONENT_MODES` (`curriculum`, `self_play`, `bridge_spam`, `heavy_push`, `balanced`, `random`, `noop`) and optional auxiliary BC regularization (`--bc-data --bc-coef`).
 * **Live Clash Royale Bridge (`src/live/`):** Google Play Games PC / BlueStacks / LDPlayer screen capture + OpenCV HP-bar, elixir & grayscale card timeout extractor + Win32/ADB controller (`dry_run` supported).
-* **Live Accessible War Room Dashboard (`src/dashboard/`):** FastAPI + WebSocket UI (`index.html`, `styles.css`, `app.js`) with portrait Clash Royale arena, live `18×32` placement heatmap, card confidence bars, inference latency, and baseline curves.
+* **Live Accessible War Room Dashboard (`src/dashboard/`):** FastAPI + WebSocket UI (`index.html`, `styles.css`, and modular ES modules `main.js`, `state.js`, `a11y.js`, `api.js`, `canvas.js`, `hud.js`, `ws.js`) with portrait Clash Royale arena, live `18×32` placement heatmap, card confidence bars, inference latency, and baseline curves. Requires Python 3.11+.
 
 ---
 
@@ -60,7 +60,7 @@ To train on recorded human matches (`.jsonl`), pass `--data path/to/human_matche
 ### 4. Connect to BlueStacks Live (Training Camp / Friendly Battle)
 1. Enable **ADB (Android Debug Bridge)** in BlueStacks Settings → Advanced (`127.0.0.1:5555`).
 2. Adjust viewport coordinates if needed in `data/calibration.json` (auto-created by `src/live/calibration.py`).
-3. Switch the Dashboard top dropdown to **BlueStacks Live** (or pass `dry_run=false` on the WebSocket URL for live taps).
+3. To enable live Win32/ADB clicks (disabled by default via fail-closed kill-switch), set `$env:ALLOW_LIVE_CONTROL = "1"` before starting the server, then switch to **Real Clash Royale Mirror** and confirm **Enable Auto-Play**.
 
 ---
 
@@ -73,11 +73,11 @@ ruff format --check src tests
 python -m mypy src --ignore-missing-imports
 radon cc src -n C
 xenon --max-absolute B --max-modules A --max-average A src
-pytest tests/ -v --cov=src --cov-report=term-missing --cov-fail-under=90
+pytest tests/ -v --cov=src --cov-branch --cov-report=term-missing --cov-fail-under=95
 
 # Security & parameter-budget checks
-bandit -r src -ll
-pip-audit -r requirements.txt
+bandit -r src
+pip-audit -r requirements.lock
 python -O -c "from src.model.policy_net import ClashPolicyNet as M; print(M().count_parameters())"
 
 # Accessibility check (with dashboard running on 127.0.0.1:8000)

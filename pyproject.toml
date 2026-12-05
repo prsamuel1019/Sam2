@@ -1,10 +1,31 @@
+[build-system]
+requires = ["setuptools>=69.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "clash-royale-rl"
+version = "0.2.0"
+description = "Compact 690K-parameter Clash Royale AI agent with BC/PPO training and live dashboard"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+
+[project.scripts]
+cr-dashboard = "src.live.auto_launcher:main"
+cr-train-bc = "src.train.train_bc:main"
+cr-train-ppo = "src.train.train_ppo:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["src*"]
+
 [tool.ruff]
 line-length = 120
-target-version = "py310"
+target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "C90", "PLR", "SIM", "RET", "PTH", "N", "D", "T20", "S", "PERF", "RUF", "ARG"]
-ignore = ["D105", "D107", "D203", "D212", "D415", "S311", "S603", "PLR2004", "N812", "PTH123", "RUF022"]
+ignore = ["D105", "D107", "D203", "D212", "D415", "S311", "PLR2004", "N812", "PTH123", "RUF022"]
 
 [tool.ruff.lint.mccabe]
 max-complexity = 10
@@ -18,7 +39,6 @@ max-branches = 12
 convention = "google"
 
 [tool.ruff.lint.per-file-ignores]
-"src/env/build_cards_db.py" = ["E501"]
 "scripts/*" = ["E501", "T201", "PLR0913", "PLR0915", "D"]
 "tests/*" = ["S101", "PLR2004", "PLR0913", "D", "T201", "S108", "S603"]
 
@@ -31,11 +51,13 @@ warn_unused_ignores = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+    "e2e: browser end-to-end tests requiring Playwright",
+]
 
 [tool.coverage.run]
 source = ["src"]
 omit = [
-    "src/env/build_cards_db.py",
     "src/live/win32.py",
 ]
 

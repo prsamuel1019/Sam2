@@ -16,6 +16,7 @@ import torch
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
+from src.dashboard.model_loader import verify_checkpoint_sha256
 from src.env.cr_sim import ClashRoyaleSimEnv, Observation
 from src.model.policy_net import ClashPolicyNet
 from src.train.heuristics import scripted_tactical_action
@@ -143,6 +144,7 @@ def evaluate_policy(
     if mode == "model":
         model = ClashPolicyNet().to(device)
         if ckpt_path is not None and ckpt_path.exists():
+            verify_checkpoint_sha256(ckpt_path)
             ckpt = torch.load(ckpt_path, map_location=device, weights_only=True)
             model.load_state_dict(ckpt["model_state_dict"])
         model.eval()

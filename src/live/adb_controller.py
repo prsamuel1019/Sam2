@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+import logging
 import shutil
-import subprocess
 import sys
 import time
 
@@ -18,11 +18,10 @@ from src.live.calibration import (
     tile_to_adb_coords,
     tile_to_playfield_norm,
 )
+from src.live.safe_proc import SubprocessError, run_fixed
 from src.live.win32 import ensure_foreground, is_left_mouse_down, win32_click
 
-_SAFE_SERIAL_RE = SAFE_SERIAL_RE
-_ensure_foreground = ensure_foreground
-_win32_click = win32_click
+logger = logging.getLogger(__name__)
 CLICK_GAP_SEC: float = 0.06
 
 
@@ -70,14 +69,12 @@ class ADBController:
         """Connect to ADB device if using ADB mode; returns True immediately for Win32/dry-run."""
         if self.dry_run or self.input_mode == "win32":
             return True
-        res = subprocess.run(  # nosec B603 - fixed arg list; resolved adb path and regex-validated serial
-            [_resolve_adb_path(), "connect", self.calib.adb_serial],
-            capture_output=True,
-            text=True,
-            timeout=4,
-            check=False,
-        )
-        return res.returncode == 0
+        try:
+            res = run_fixed([_resolve_adb_path(), "connect", self.calib.adb_serial], timeout=4.0, text=True)
+            return res.returncode == 0
+        except (SubprocessError, OSError, ValueError) as exc:
+            logger.warning("ADB connect failed: %s", exc)
+            return False
 
     def _playfield_origin(self, win_info: WindowInfo | None) -> tuple[int, int, int, int, int | None]:
         """Compute playfield origin rect (px0, py0, pw, ph, hwnd) from window info."""
@@ -93,38 +90,43 @@ class ADBController:
         return left + x0, top + y0, pw, ph, hwnd
 
     def _click_win32(self, card_slot: int, tile_x: int, tile_y: int) -> bool:
-        """Execute calibrated two-step Win32 click for card selection and tile drop."""
+        """Execute calibrated two-step Win32 click bounded inside the detected window rect."""
         if sys.platform != "win32" or is_left_mouse_down():
             return False
-        px0, py0, pw, ph, hwnd = self._playfield_origin(find_clash_window())
+        win_info = find_clash_window()
+        px0, py0, pw, ph, hwnd = self._playfield_origin(win_info)
         if not ensure_foreground(hwnd):
             return False
         snx, sny = slot_to_playfield_norm(card_slot, self.calib)
         tnx, tny = tile_to_playfield_norm(tile_x, tile_y, self.calib)
-        win32_click(round(px0 + snx * pw), round(py0 + sny * ph))
+        sx, sy = round(px0 + snx * pw), round(py0 + sny * ph)
+        tx, ty = round(px0 + tnx * pw), round(py0 + tny * ph)
+        bx, by, bw, bh = (
+            (win_info["left"], win_info["top"], win_info["width"], win_info["height"])
+            if win_info is not None
+            else (px0, py0, pw, ph)
+        )
+        if not (bx <= sx < bx + bw and by <= sy < by + bh and bx <= tx < bx + bw and by <= ty < by + bh):
+            logger.warning("Refused out-of-window click: slot=(%d,%d) tile=(%d,%d)", sx, sy, tx, ty)
+            return False
+        win32_click(sx, sy)
         time.sleep(CLICK_GAP_SEC)
-        win32_click(round(px0 + tnx * pw), round(py0 + tny * ph))
+        win32_click(tx, ty)
         return True
 
     def _tap_adb(self, card_slot: int, tile_x: int, tile_y: int) -> bool:
         """Execute calibrated two-step ADB input tap for card selection and tile drop."""
         sx, sy = slot_to_adb_coords(card_slot, self.calib)
         tx, ty = tile_to_adb_coords(tile_x, tile_y, self.calib)
-        adb_exe = _resolve_adb_path()
-        subprocess.run(  # nosec B603 - fixed arg list; validated serial and integer screen coordinates
-            [adb_exe, "-s", self.calib.adb_serial, "shell", "input", "tap", str(sx), str(sy)],
-            capture_output=True,
-            timeout=2,
-            check=False,
-        )
-        time.sleep(CLICK_GAP_SEC)
-        subprocess.run(  # nosec B603 - fixed arg list; validated serial and integer screen coordinates
-            [adb_exe, "-s", self.calib.adb_serial, "shell", "input", "tap", str(tx), str(ty)],
-            capture_output=True,
-            timeout=2,
-            check=False,
-        )
-        return True
+        try:
+            adb_exe = _resolve_adb_path()
+            run_fixed([adb_exe, "-s", self.calib.adb_serial, "shell", "input", "tap", str(sx), str(sy)], timeout=2.0)
+            time.sleep(CLICK_GAP_SEC)
+            run_fixed([adb_exe, "-s", self.calib.adb_serial, "shell", "input", "tap", str(tx), str(ty)], timeout=2.0)
+            return True
+        except (SubprocessError, OSError, ValueError) as exc:
+            logger.warning("ADB tap failed: %s", exc)
+            return False
 
     def play_card(self, card_slot: int, tile_x: int, tile_y: int) -> bool:
         """Select card_slot (0..3) and drop at (tile_x, tile_y) respecting cooldown & safety."""
