@@ -12,6 +12,7 @@ from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 
+import numpy as np
 import torch
 from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
 
@@ -21,6 +22,7 @@ from src.dashboard.model_loader import load_best_model
 from src.dashboard.security import CSRF_TOKEN, is_allowed_ws_origin
 from src.dashboard.state import DeckStore, get_ws_deck_store
 from src.env.cr_sim import OPPONENT_MODES, ClashRoyaleSimEnv
+from src.env.sim.types import Observation
 from src.live.adb_controller import ADBController
 from src.live.calibration import EmulatorCalibration
 from src.live.screen_capture import ScreenCapture
@@ -31,11 +33,11 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 ALLOWED_WS_MODES: frozenset[str] = frozenset({"sim", "real", "bluestacks"})
-REAL_TICK_DELAY: float = 0.22
-SIM_RESET_PAUSE: float = 1.4
+REAL_TICK_DELAY: float = 0.22  # ~4.5 fps to match Clash Royale's ~5-frame action window
+SIM_RESET_PAUSE: float = 1.4  # pause between matches so the UI can render the final state
 WAIT_SLOT: int = 4
 MAX_WS_CLIENTS: int = 4
-MAX_WS_CMD_BYTES: int = 1024
+MAX_WS_CMD_BYTES: int = 1024  # cap inbound JSON control messages at 1 KiB
 WS_CMD_RATE_LIMIT: int = 10
 WS_CMD_WINDOW_SEC: float = 1.0
 WS_IDLE_TIMEOUT_SEC: float = 120.0
@@ -159,11 +161,21 @@ async def _run_real_stream(
         cap.close()
 
 
+def _copy_obs(obs: Observation) -> Observation:
+    """Return an isolated Observation copy with copied NumPy arrays for worker-thread safety."""
+    return {
+        "grid": np.asarray(obs["grid"], dtype=np.float32).copy(),
+        "scalars": np.asarray(obs["scalars"], dtype=np.float32).copy(),
+        "card_mask": np.asarray(obs["card_mask"], dtype=bool).copy(),
+        "tile_mask": np.asarray(obs["tile_mask"], dtype=bool).copy(),
+    }
+
+
 def _step_sim_frame(
     env: ClashRoyaleSimEnv,
-    obs: dict[str, object],
+    obs: Observation,
     model_bundle: tuple[ClashPolicyNet, str, torch.device, int],
-) -> tuple[dict[str, object], dict[str, object], bool, bool]:
+) -> tuple[dict[str, object], Observation, bool, bool]:
     """Run one sim inference + physics step in a worker thread and build HUD frame."""
     model, ckpt_name, device, param_count = model_bundle
     hand_before = list(env.player_hand)
@@ -171,10 +183,10 @@ def _step_sim_frame(
     inf = infer_step(
         model,
         device,
-        obs["grid"],  # type: ignore[arg-type]
-        obs["scalars"],  # type: ignore[arg-type]
-        obs["card_mask"],  # type: ignore[arg-type]
-        obs["tile_mask"],  # type: ignore[arg-type]
+        np.asarray(obs["grid"], dtype=np.float32),
+        np.asarray(obs["scalars"], dtype=np.float32),
+        np.asarray(obs["card_mask"], dtype=bool),
+        np.asarray(obs["tile_mask"], dtype=bool),
     )
     next_obs, _, term, trunc, info = env.step((inf.card_action, inf.tile_y * 18 + inf.tile_x))
     payload = build_sim_frame(
@@ -185,7 +197,7 @@ def _step_sim_frame(
         (ckpt_name, param_count),
         (int(info["player_crowns"]), int(info["enemy_crowns"]), int(info["winner"])),
     )
-    return dict(payload), dict(next_obs), term, trunc
+    return dict(payload), _copy_obs(next_obs), term, trunc
 
 
 async def _run_sim_stream(
@@ -203,8 +215,8 @@ async def _run_sim_stream(
     obs, _ = env.reset()
     bundle = (model, ckpt_name, device, model.count_parameters())
     while True:
-        payload, obs_next, term, trunc = await asyncio.to_thread(_step_sim_frame, env, dict(obs), bundle)
-        obs = obs_next  # type: ignore[assignment]
+        payload, obs_next, term, trunc = await asyncio.to_thread(_step_sim_frame, env, _copy_obs(obs), bundle)
+        obs = obs_next
         await ws.send_json(payload)
         if term or trunc:
             await asyncio.sleep(SIM_RESET_PAUSE)

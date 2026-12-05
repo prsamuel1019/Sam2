@@ -173,3 +173,21 @@ def test_baseline_eval_invalid_json_and_unhandled_500(tmp_path: Path) -> None:
     handler = app_mod.app.exception_handlers[Exception]
     resp = asyncio.run(handler(Request(scope), RuntimeError("boom")))  # type: ignore[arg-type]
     assert resp.status_code == 500
+
+
+def test_checkpoint_sha256_mismatch_and_csrf_reset(tmp_path: Path) -> None:
+    """Verify verify_checkpoint_sha256 rejects tampered files and reset_csrf_token rotates."""
+    from src.dashboard import security
+    from src.dashboard.model_loader import verify_checkpoint_sha256
+
+    ckpt = tmp_path / "ppo_best.pt"
+    ckpt.write_bytes(b"tampered")
+    sums = tmp_path / "SHA256SUMS"
+    sums.write_text("aabbcc1122334455aabbcc1122334455aabbcc1122334455aabbcc1122334455  ppo_best.pt\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="integrity mismatch"):
+        verify_checkpoint_sha256(ckpt)
+
+    old_tok = security.CSRF_TOKEN
+    new_tok = security.reset_csrf_token()
+    assert new_tok != old_tok and len(new_tok) >= 32
+    security.CSRF_TOKEN = old_tok

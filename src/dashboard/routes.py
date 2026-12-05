@@ -75,7 +75,7 @@ def status(request: Request, store: DeckStoreDep) -> JSONResponse:
         {
             "checkpoint": ckpt_name,
             "param_count": model.count_parameters(),
-            "device": "cuda" if torch.cuda.is_available() else "cpu",
+            "device": "gpu" if torch.cuda.is_available() else "cpu",
             "has_training_curves": (logs_dir / "training_curves.png").exists(),
             "has_baseline_chart": (logs_dir / "baseline_comparison.png").exists(),
             "baselines": baselines,

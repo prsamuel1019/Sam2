@@ -91,7 +91,10 @@ export function bindTabKeyboardNav(onActivateMode) {
         tabs[tabs.length - 1].focus();
       } else if (ev.key === "Enter" || ev.key === " ") {
         ev.preventDefault();
-        onActivateMode(tab.id === "tabReal" ? "real" : "sim");
+        const mode = tab.id === "tabReal" ? "real" : "sim";
+        onActivateMode(mode);
+        const panel = document.getElementById(mode === "real" ? "panelReal" : "panelSim");
+        panel?.focus();
       }
     });
   });

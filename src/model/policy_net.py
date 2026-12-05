@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import cast
-
 import torch
 from torch import nn
 from torch.distributions import Categorical
@@ -129,7 +127,8 @@ class ClashPolicyNet(nn.Module):
     def card_logits(self, joint: torch.Tensor, card_mask: torch.Tensor) -> torch.Tensor:
         """Compute masked logits over the 4 card slots and WAIT action."""
         logits = self.card_head(joint)
-        return cast(torch.Tensor, logits.masked_fill(~card_mask, -1e9))
+        masked: torch.Tensor = logits.masked_fill(~card_mask, -1e9)
+        return masked
 
     def tile_logits(
         self,
@@ -148,9 +147,10 @@ class ClashPolicyNet(nn.Module):
 
         # Select per-sample valid tile mask for the chosen card
         chosen_mask = tile_mask[torch.arange(b, device=tile_mask.device), card_action]
-        return cast(torch.Tensor, logits.masked_fill(~chosen_mask, -1e9))
+        masked: torch.Tensor = logits.masked_fill(~chosen_mask, -1e9)
+        return masked
 
-    def forward_action_and_value(  # noqa: PLR0913, PLR0917
+    def forward_action_and_value(  # noqa: PLR0913, PLR0917 — Gymnasium actor-critic API requires these 7 args
         self,
         grid: torch.Tensor,
         scalars: torch.Tensor,

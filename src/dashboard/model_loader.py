@@ -12,6 +12,7 @@ from src.model.policy_net import ClashPolicyNet
 
 logger = logging.getLogger(__name__)
 CHECKPOINT_PRIORITY: tuple[str, ...] = ("ppo_best.pt", "ppo_latest.pt", "bc_best.pt")
+MAX_CACHE_SIZE: int = 4
 _MODEL_CACHE: dict[tuple[Path, str, int], ClashPolicyNet] = {}
 
 
@@ -27,6 +28,7 @@ def verify_checkpoint_sha256(ckpt_path: Path) -> None:
             expected = parts[0].lower()
             break
     if expected is None:
+        logger.warning("Checkpoint %s not listed in SHA256SUMS — skipping integrity check", ckpt_path.name)
         return
     digest = hashlib.sha256(ckpt_path.read_bytes()).hexdigest().lower()
     if digest != expected:
@@ -48,6 +50,8 @@ def load_best_model(ckpt_dir: Path) -> tuple[ClashPolicyNet, str]:
             ckpt = torch.load(p, map_location=device, weights_only=True)
             model.load_state_dict(ckpt["model_state_dict"])
             model.eval()
+            if len(_MODEL_CACHE) >= MAX_CACHE_SIZE:
+                _MODEL_CACHE.pop(next(iter(_MODEL_CACHE)))
             _MODEL_CACHE[cache_key] = model
             return model, fname
     model.eval()

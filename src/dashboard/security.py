@@ -22,6 +22,14 @@ LOOPBACK_HOSTS: frozenset[str] = frozenset({"127.0.0.1", "localhost", "::1"})
 CSRF_TOKEN: str = secrets.token_urlsafe(32)
 _RATE_BUCKETS: dict[str, deque[float]] = defaultdict(deque)
 
+
+def reset_csrf_token() -> str:
+    """Regenerate the per-process CSRF token (test isolation / rotation)."""
+    global CSRF_TOKEN
+    CSRF_TOKEN = secrets.token_urlsafe(32)
+    return CSRF_TOKEN
+
+
 CSP_POLICY: str = (
     "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; "
     "connect-src 'self'; font-src 'self'; frame-src 'none'; worker-src 'none'; "

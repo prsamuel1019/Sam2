@@ -37,7 +37,7 @@ class OpponentModelProtocol(Protocol):
         """Yield model parameters to inspect target device."""
         ...
 
-    def forward_action_and_value(  # noqa: PLR0913, PLR0917
+    def forward_action_and_value(  # noqa: PLR0913, PLR0917 — Gymnasium actor-critic protocol requires these 7 args
         self,
         grid: torch.Tensor,
         scalars: torch.Tensor,

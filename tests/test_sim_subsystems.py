@@ -44,3 +44,22 @@ def test_invalid_opponent_and_unknown_card() -> None:
         ClashRoyaleSimEnv(opponent_mode="does_not_exist")
     with pytest.raises(KeyError, match="Unknown card"):
         get_card("Nonexistent Card Name")
+
+
+def test_reward_helpers() -> None:
+    """Unit-test defense_proximity_bonus, _tiebreak_winner, and _crown_winner_bonus."""
+    ent = SimEntity(
+        1, 1, "Knight", 5.0, 20.0, 100.0, 100.0, 50.0, 1.0, 1.0, 1.0, False, "ground", 0.0, 0.0, False, 0.0, False
+    )
+    assert rewards.defense_proximity_bonus([ent], 5.0, 20.5) > 0.0
+    assert rewards.defense_proximity_bonus([ent], 5.0, 31.0) < 0.0
+    assert rewards.defense_proximity_bonus([], 5.0, 20.5) == 0.0
+
+    assert rewards._tiebreak_winner(0, 0, 1000.0, 1000.0) == -1
+    assert rewards._tiebreak_winner(0, 0, 2000.0, 1000.0) == 0
+    assert rewards._tiebreak_winner(0, 0, 1000.0, 2000.0) == 1
+    assert rewards._tiebreak_winner(2, 1, 500.0, 1500.0) == 0
+    assert rewards._tiebreak_winner(1, 2, 1500.0, 500.0) == 1
+
+    assert rewards._crown_winner_bonus(2, 1, 4.0) == (0, 4.0)
+    assert rewards._crown_winner_bonus(1, 2, 4.0) == (1, -4.0)

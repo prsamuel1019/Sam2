@@ -36,5 +36,6 @@ def test_index_has_no_inline_code_and_valid_aria_tabs() -> None:
     assert "skip-link" in html and "<noscript>" in html
     assert 'name="color-scheme"' in html
     assert 'id="arenaSummary"' in html and 'id="heatmapTableBody"' in html
+    assert 'aria-labelledby="arenaHeading"' in html and 'aria-describedby="arenaSummary"' in html
     assert 'id="statusMsg"' in html and '<div class="tabs" role="tablist"' in html
     assert 'role="log"' not in html
