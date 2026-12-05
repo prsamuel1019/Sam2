@@ -28,6 +28,9 @@ ALLOWED_WS_MODES: frozenset[str] = frozenset({"sim", "real", "bluestacks"})
 REAL_TICK_DELAY: float = 0.22
 SIM_RESET_PAUSE: float = 1.4
 WAIT_SLOT: int = 4
+_ROOT: Path = Path(__file__).resolve().parents[2]
+_TEMPLATE_DIR: Path = _ROOT / "data" / "card_templates"
+_CKPT_DIR: Path = _ROOT / "checkpoints"
 
 
 async def _listen_commands(ws: WebSocket, state: dict[str, bool]) -> None:
@@ -82,7 +85,7 @@ async def _run_real_stream(
 ) -> None:
     """Capture frames from the live game window, run inference, and stream HUD updates."""
     store: DeckStore = get_ws_deck_store(ws)
-    template_dir: Path = ws.app.state.template_dir
+    template_dir: Path = getattr(ws.app.state, "template_dir", _TEMPLATE_DIR)
     calib = EmulatorCalibration.load()
     cap = ScreenCapture(calib, auto_detect_window=True)
     extractor = VisionStateExtractor(calib, template_dir=template_dir, deck=store.get_deck())
@@ -162,7 +165,7 @@ async def battle_stream(
     await ws.accept()
     safe_mode = mode if mode in ALLOWED_WS_MODES else "sim"
     safe_opponent = _resolve_opponent(opponent)
-    ckpt_dir: Path = ws.app.state.ckpt_dir
+    ckpt_dir: Path = getattr(ws.app.state, "ckpt_dir", _CKPT_DIR)
     model, ckpt_name = load_best_model(ckpt_dir)
     device = next(model.parameters()).device
     delay = max(0.05, min(0.6, REAL_TICK_DELAY / max(speed, 0.25)))
