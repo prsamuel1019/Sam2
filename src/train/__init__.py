@@ -1,1 +1,1 @@
-# Training, Imitation Learning, and Evaluation Package
+"""Behavioral cloning, PPO training, and baseline evaluation package."""

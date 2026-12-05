@@ -9,23 +9,39 @@ import numpy as np
 
 from src.env.cards import CARD_FEATURE_DIM, card_feature_vector, get_card
 
-ARENA_W = 18
-ARENA_H = 32
-NUM_TILES = ARENA_W * ARENA_H  # 576
-GRID_CHANNELS = 12
-SCALAR_DIM = 10 + 4 * CARD_FEATURE_DIM + 2  # 52
+ARENA_W: int = 18
+ARENA_H: int = 32
+NUM_TILES: int = ARENA_W * ARENA_H  # 576
+GRID_CHANNELS: int = 12
+SCALAR_DIM: int = 10 + 4 * CARD_FEATURE_DIM + 2  # 52
 
-RIVER_Y = (15, 16)
-LEFT_BRIDGE_X = (3, 4)
-RIGHT_BRIDGE_X = (13, 14)
+RIVER_Y: tuple[int, int] = (15, 16)
+LEFT_BRIDGE_X: tuple[int, int] = (3, 4)
+RIGHT_BRIDGE_X: tuple[int, int] = (13, 14)
 
-PRINCESS_MAX_HP = 3052.0
-KING_MAX_HP = 4824.0
+PRINCESS_MAX_HP: float = 3052.0
+KING_MAX_HP: float = 4824.0
+UNIT_HP_NORM: float = 3000.0
+TIME_NORM_SEC: float = 180.0
+ELIXIR_NORM_MAX: float = 10.0
+ELIXIR_EPS: float = 1e-6
+THREAT_BASE_Y: float = 10.0
+THREAT_SPAN_Y: float = 21.0
+THREAT_BASE_WEIGHT: float = 0.25
+PRESSURE_BASE_WEIGHT: float = 0.5
+PRESSURE_TANH_SCALE: float = 0.5
+HAND_SIZE: int = 4
+WAIT_ACTION: int = 4
+TERRAIN_CH: int = 9
+VALID_TROOP_CH: int = 10
+THREAT_PROX_CH: int = 11
 
 
 @dataclass
 class UnitSnapshot:
-    team: int  # 0 = player (bottom), 1 = enemy (top)
+    """Normalized unit snapshot shared by simulator and live vision."""
+
+    team: int
     x: float
     y: float
     hp: float
@@ -38,12 +54,27 @@ class UnitSnapshot:
 
 @dataclass
 class TowerSnapshot:
+    """Normalized tower snapshot shared by simulator and live vision."""
+
     team: int
-    kind: str  # "left", "right", "king"
+    kind: str
     x: float
     y: float
     hp: float
     max_hp: float
+
+
+@dataclass(frozen=True)
+class ObservationInput:
+    """Parameter bundle passed to encode_observation."""
+
+    units: Iterable[UnitSnapshot]
+    towers: Iterable[TowerSnapshot]
+    player_elixir: float
+    time_remaining: float
+    hand_cards: list[str]
+    is_double_elixir: bool = False
+    is_overtime: bool = False
 
 
 def build_terrain_channel() -> np.ndarray:
@@ -62,46 +93,24 @@ TERRAIN_CHANNEL = build_terrain_channel()
 def build_valid_troop_mask(enemy_left_alive: bool, enemy_right_alive: bool) -> np.ndarray:
     """Return (32, 18) boolean mask of legal troop/building deploy tiles for bottom player."""
     mask = np.zeros((ARENA_H, ARENA_W), dtype=bool)
-    # Standard friendly half (below river)
     mask[17:32, :] = True
-    # Pocket unlocks when an enemy princess tower is destroyed
     if not enemy_left_alive:
         mask[10:15, 0:9] = True
     if not enemy_right_alive:
         mask[10:15, 9:18] = True
-
-    # Exclude friendly tower footprints so units aren't dropped inside tower collision boxes
     for tx, ty in [(3, 25), (14, 25)]:
         mask[ty - 1 : ty + 2, tx - 1 : tx + 2] = False
     mask[28:32, 7:11] = False
     return mask
 
 
-def encode_observation(
-    units: Iterable[UnitSnapshot],
+def _encode_towers_grid(
+    grid: np.ndarray,
     towers: Iterable[TowerSnapshot],
-    player_elixir: float,
-    time_remaining: float,
-    hand_cards: list[str],
-    is_double_elixir: bool,
-    is_overtime: bool,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """
-    Encode game state into canonical tensors used identically by simulator and live vision.
-
-    Returns:
-        grid: (12, 32, 18) float32
-        scalars: (52,) float32
-        card_mask: (5,) bool  (0..3 = card slots, 4 = WAIT)
-        tile_mask: (5, 576) bool
-    """
-    grid = np.zeros((GRID_CHANNELS, ARENA_H, ARENA_W), dtype=np.float32)
-    grid[9] = TERRAIN_CHANNEL
-
+) -> tuple[dict[tuple[int, str], float], bool, bool]:
+    """Paint tower footprints onto channels 7-8 and collect HP ratios."""
     tower_hp_map: dict[tuple[int, str], float] = {}
-    enemy_left_alive = True
-    enemy_right_alive = True
-
+    enemy_left_alive, enemy_right_alive = True, True
     for t in towers:
         ratio = max(0.0, t.hp / max(t.max_hp, 1.0))
         tower_hp_map[(t.team, t.kind)] = ratio
@@ -109,86 +118,102 @@ def encode_observation(
             enemy_left_alive = t.hp > 0
         elif t.team == 1 and t.kind == "right":
             enemy_right_alive = t.hp > 0
-
         if t.hp > 0:
             ix = int(np.clip(round(t.x), 0, ARENA_W - 1))
             iy = int(np.clip(round(t.y), 0, ARENA_H - 1))
             ch = 7 if t.team == 0 else 8
             grid[ch, max(0, iy - 1) : min(ARENA_H, iy + 2), max(0, ix - 1) : min(ARENA_W, ix + 2)] = ratio
+    return tower_hp_map, enemy_left_alive, enemy_right_alive
 
-    valid_troop_2d = build_valid_troop_mask(enemy_left_alive, enemy_right_alive)
-    grid[10] = valid_troop_2d.astype(np.float32)
 
-    left_pressure = 0.0
-    right_pressure = 0.0
+def _encode_unit_entry(grid: np.ndarray, u: UnitSnapshot) -> tuple[float, float]:
+    """Encode a single living unit onto grid channels and return (left_p, right_p)."""
+    ix = int(np.clip(round(u.x), 0, ARENA_W - 1))
+    iy = int(np.clip(round(u.y), 0, ARENA_H - 1))
+    hp_norm = min(u.hp / UNIT_HP_NORM, 2.0)
+    if u.team == 0:
+        grid[0, iy, ix] = min(grid[0, iy, ix] + hp_norm, 3.0)
+        ch = 2 if (u.is_ranged_or_splash or u.is_flying) else 1
+        grid[ch, iy, ix] = min(grid[ch, iy, ix] + 1.0, 5.0)
+        return 0.0, 0.0
 
+    grid[3, iy, ix] = min(grid[3, iy, ix] + hp_norm, 3.0)
+    ch = 5 if (u.is_ranged_or_splash or u.is_flying) else 4
+    grid[ch, iy, ix] = min(grid[ch, iy, ix] + 1.0, 5.0)
+    if u.targets_buildings:
+        grid[6, iy, ix] = min(grid[6, iy, ix] + 1.0, 3.0)
+    proximity = max(0.0, (iy - THREAT_BASE_Y) / THREAT_SPAN_Y)
+    grid[THREAT_PROX_CH, iy, ix] = min(grid[THREAT_PROX_CH, iy, ix] + hp_norm * (THREAT_BASE_WEIGHT + proximity), 3.0)
+    pressure = hp_norm * (PRESSURE_BASE_WEIGHT + proximity)
+    return (pressure, 0.0) if ix < ARENA_W / 2 else (0.0, pressure)
+
+
+def _encode_units_grid(grid: np.ndarray, units: Iterable[UnitSnapshot]) -> tuple[float, float]:
+    """Encode all living units onto channels 0-6 and 11, returning lane pressures."""
+    left_p, right_p = 0.0, 0.0
     for u in units:
         if u.hp <= 0:
             continue
-        ix = int(np.clip(round(u.x), 0, ARENA_W - 1))
-        iy = int(np.clip(round(u.y), 0, ARENA_H - 1))
-        hp_norm = min(u.hp / 3000.0, 2.0)
+        dl, dr = _encode_unit_entry(grid, u)
+        left_p += dl
+        right_p += dr
+    return left_p, right_p
 
-        if u.team == 0:
-            grid[0, iy, ix] = min(grid[0, iy, ix] + hp_norm, 3.0)
-            if u.is_ranged_or_splash or u.is_flying:
-                grid[2, iy, ix] = min(grid[2, iy, ix] + 1.0, 5.0)
-            else:
-                grid[1, iy, ix] = min(grid[1, iy, ix] + 1.0, 5.0)
-        else:
-            grid[3, iy, ix] = min(grid[3, iy, ix] + hp_norm, 3.0)
-            if u.is_ranged_or_splash or u.is_flying:
-                grid[5, iy, ix] = min(grid[5, iy, ix] + 1.0, 5.0)
-            else:
-                grid[4, iy, ix] = min(grid[4, iy, ix] + 1.0, 5.0)
-            if u.targets_buildings:
-                grid[6, iy, ix] = min(grid[6, iy, ix] + 1.0, 3.0)
 
-            # Threat proximity near friendly half
-            proximity = max(0.0, (iy - 10) / 21.0)
-            grid[11, iy, ix] = min(grid[11, iy, ix] + hp_norm * (0.25 + proximity), 3.0)
-            if ix < ARENA_W / 2:
-                left_pressure += hp_norm * (0.5 + proximity)
-            else:
-                right_pressure += hp_norm * (0.5 + proximity)
-
+def _encode_scalars_prefix(
+    obs_in: ObservationInput,
+    tower_hp_map: dict[tuple[int, str], float],
+) -> np.ndarray:
+    """Encode elixir, timer, overtime flags, and 6 tower HP ratios into scalar vector."""
     scalars = np.zeros((SCALAR_DIM,), dtype=np.float32)
-    scalars[0] = np.clip(player_elixir / 10.0, 0.0, 1.0)
-    scalars[1] = np.clip(time_remaining / 180.0, 0.0, 1.0)
-    scalars[2] = 1.0 if is_double_elixir else 0.0
-    scalars[3] = 1.0 if is_overtime else 0.0
-    scalars[4] = tower_hp_map.get((0, "left"), 0.0)
-    scalars[5] = tower_hp_map.get((0, "right"), 0.0)
-    scalars[6] = tower_hp_map.get((0, "king"), 0.0)
-    scalars[7] = tower_hp_map.get((1, "left"), 0.0)
-    scalars[8] = tower_hp_map.get((1, "right"), 0.0)
-    scalars[9] = tower_hp_map.get((1, "king"), 0.0)
+    scalars[0] = np.clip(obs_in.player_elixir / ELIXIR_NORM_MAX, 0.0, 1.0)
+    scalars[1] = np.clip(obs_in.time_remaining / TIME_NORM_SEC, 0.0, 1.0)
+    scalars[2] = 1.0 if obs_in.is_double_elixir else 0.0
+    scalars[3] = 1.0 if obs_in.is_overtime else 0.0
+    keys = [(0, "left"), (0, "right"), (0, "king"), (1, "left"), (1, "right"), (1, "king")]
+    for idx, key in enumerate(keys, start=4):
+        scalars[idx] = tower_hp_map.get(key, 0.0)
+    return scalars
 
+
+def _encode_hand_and_masks(
+    scalars: np.ndarray,
+    obs_in: ObservationInput,
+    valid_troop_2d: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray, bool]:
+    """Populate hand card features, card_mask, and per-slot tile_mask."""
     card_mask = np.zeros((5,), dtype=bool)
-    card_mask[4] = True  # WAIT is always valid
+    card_mask[WAIT_ACTION] = True
     tile_mask = np.zeros((5, NUM_TILES), dtype=bool)
-    tile_mask[4, :] = True  # dummy tile mask for WAIT
-
-    valid_troop_flat = valid_troop_2d.reshape(-1)
+    tile_mask[WAIT_ACTION, :] = True
+    valid_flat = valid_troop_2d.reshape(-1)
     any_playable = False
-
     offset = 10
-    for idx in range(4):
-        if idx < len(hand_cards) and hand_cards[idx]:
-            cname = hand_cards[idx]
+    for idx in range(HAND_SIZE):
+        if idx < len(obs_in.hand_cards) and obs_in.hand_cards[idx]:
+            cname = obs_in.hand_cards[idx]
             card = get_card(cname)
             scalars[offset : offset + CARD_FEATURE_DIM] = card_feature_vector(cname)
-            can_afford = player_elixir + 1e-6 >= card["elixir"]
+            can_afford = obs_in.player_elixir + ELIXIR_EPS >= float(card["elixir"])
             card_mask[idx] = can_afford
-            if can_afford:
-                any_playable = True
-            if card["card_type"] == "spell" or card.get("anywhere_deploy", False):
-                tile_mask[idx, :] = True
-            else:
-                tile_mask[idx, :] = valid_troop_flat
+            any_playable = any_playable or can_afford
+            anywhere = card["card_type"] == "spell" or bool(card.get("anywhere_deploy", False))
+            tile_mask[idx, :] = True if anywhere else valid_flat
         offset += CARD_FEATURE_DIM
+    return card_mask, tile_mask, any_playable
 
-    scalars[offset] = 1.0 if any_playable else 0.0
-    scalars[offset + 1] = np.tanh((left_pressure - right_pressure) * 0.5)
 
+def encode_observation(obs_in: ObservationInput) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Encode game state into canonical (grid, scalars, card_mask, tile_mask) tensors."""
+    grid = np.zeros((GRID_CHANNELS, ARENA_H, ARENA_W), dtype=np.float32)
+    grid[TERRAIN_CH] = TERRAIN_CHANNEL
+    tower_hp_map, e_left_alive, e_right_alive = _encode_towers_grid(grid, obs_in.towers)
+    valid_troop_2d = build_valid_troop_mask(e_left_alive, e_right_alive)
+    grid[VALID_TROOP_CH] = valid_troop_2d.astype(np.float32)
+    left_p, right_p = _encode_units_grid(grid, obs_in.units)
+
+    scalars = _encode_scalars_prefix(obs_in, tower_hp_map)
+    card_mask, tile_mask, any_playable = _encode_hand_and_masks(scalars, obs_in, valid_troop_2d)
+    scalars[10 + HAND_SIZE * CARD_FEATURE_DIM] = 1.0 if any_playable else 0.0
+    scalars[10 + HAND_SIZE * CARD_FEATURE_DIM + 1] = np.tanh((left_p - right_p) * PRESSURE_TANH_SCALE)
     return grid, scalars, card_mask, tile_mask

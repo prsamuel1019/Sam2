@@ -1,1 +1,1 @@
-# Live Battle & Placement Heatmap Dashboard Package
+"""FastAPI and WebSocket dashboard package."""

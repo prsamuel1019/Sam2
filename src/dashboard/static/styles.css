@@ -256,7 +256,7 @@ button.autoplay-on {
 
 canvas#arenaCanvas {
   width: 100%;
-  max-height: 58vh;
+  max-height: min(46vh, 480px);
   aspect-ratio: 9 / 16;
   height: auto;
   display: block;

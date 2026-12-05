@@ -1,1 +1,1 @@
-# Clash Royale Simulation & Canonical State Package
+"""Clash Royale simulator, card database, and state encoder package."""

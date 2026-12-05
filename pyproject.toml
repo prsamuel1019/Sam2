@@ -3,11 +3,31 @@ line-length = 120
 target-version = "py310"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "B", "UP"]
+select = ["E", "F", "I", "B", "UP", "C90", "PLR", "SIM", "RET", "PTH", "N", "D", "T20", "S", "PERF", "RUF"]
+ignore = ["D105", "D107", "D203", "D212", "D415", "S311", "S603", "PLR2004", "N812", "PTH123", "RUF022"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.pylint]
+max-args = 6
+max-statements = 40
+max-branches = 12
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
 
 [tool.ruff.lint.per-file-ignores]
 "src/env/build_cards_db.py" = ["E501"]
-"scripts/*" = ["E501"]
+"scripts/*" = ["E501", "T201", "PLR0913", "PLR0915", "D"]
+"tests/*" = ["S101", "PLR2004", "PLR0913", "D", "T201", "S108", "S603"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+disallow_untyped_calls = false
+ignore_missing_imports = true
+warn_unused_ignores = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -18,4 +38,4 @@ omit = ["src/env/build_cards_db.py"]
 
 [tool.coverage.report]
 show_missing = true
-fail_under = 84
+fail_under = 90

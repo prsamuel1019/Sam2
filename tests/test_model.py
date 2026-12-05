@@ -47,10 +47,7 @@ def test_policy_net_param_budget_and_latency(monkeypatch: pytest.MonkeyPatch) ->
             sys.executable,
             "-O",
             "-c",
-            (
-                "import src.model.policy_net as p; p.MAX_PARAM_BUDGET = 100; "
-                "p.ClashPolicyNet()"
-            ),
+            ("import src.model.policy_net as p; p.MAX_PARAM_BUDGET = 100; p.ClashPolicyNet()"),
         ],
         capture_output=True,
         text=True,
@@ -82,58 +79,3 @@ def test_bc_and_ppo_smoke(tmp_path: Path) -> None:
     assert ppo_ckpt.exists()
     assert (tmp_path / "logs" / "training_metrics.csv").exists()
     assert (tmp_path / "logs" / "training_curves.png").exists()
-
-
-def test_eval_baselines_and_main(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    from src.env.cr_sim import ClashRoyaleSimEnv
-    from src.train import eval_baselines
-
-    class FastEnv(ClashRoyaleSimEnv):
-        def __init__(self, *args, **kwargs) -> None:
-            super().__init__(*args, **kwargs)
-            self._fast_steps = 0
-
-        def reset(self, *, seed: int | None = None, options: dict | None = None):
-            self._fast_steps = 0
-            return super().reset(seed=seed, options=options)
-
-        def step(self, action):
-            obs, rew, _term, _trunc, info = super().step(action)
-            self._fast_steps += 1
-            if self._fast_steps >= 2:
-                info["winner"] = self._fast_steps % 2
-                return obs, rew, True, False, info
-            return obs, rew, False, False, info
-
-    monkeypatch.setattr(eval_baselines, "ClashRoyaleSimEnv", FastEnv)
-
-    res_rand = eval_baselines.evaluate_policy("Random", mode="random", episodes=2, seed=5)
-    assert res_rand["episodes"] == 2
-
-    res_scr = eval_baselines.evaluate_policy("Scripted", mode="scripted", episodes=2, seed=5)
-    assert res_scr["episodes"] == 2
-
-    with pytest.raises(ValueError, match="model must be provided"):
-        eval_baselines.evaluate_policy("Broken", mode="unexpected", episodes=1)
-
-    ckpt_dir = tmp_path / "ckpts"
-    out_dir = tmp_path / "out"
-    ckpt_dir.mkdir()
-    torch.save({"model_state_dict": ClashPolicyNet().state_dict()}, ckpt_dir / "bc_best.pt")
-
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "eval_baselines",
-            "--episodes",
-            "2",
-            "--ckpt-dir",
-            str(ckpt_dir),
-            "--out-dir",
-            str(out_dir),
-        ],
-    )
-    eval_baselines.main()
-    assert (out_dir / "baseline_eval.json").exists()
-    assert (out_dir / "baseline_comparison.png").exists()

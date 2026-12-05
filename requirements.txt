@@ -5,6 +5,7 @@ numpy>=1.26.0,<3.0
 pandas>=2.2.0,<3.0
 opencv-python>=4.10.0,<6.0
 mss>=9.0.1,<11.0
+pillow>=13.0.0,<14.0
 fastapi>=0.115.0,<1.0
 uvicorn>=0.32.0,<1.0
 websockets>=13.0,<17.0

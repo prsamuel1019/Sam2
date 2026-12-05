@@ -1,1 +1,1 @@
-# From-Scratch (<10M params) Deep Learning Policy Package
+"""PyTorch policy network architecture package."""

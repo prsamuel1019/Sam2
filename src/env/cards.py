@@ -69,13 +69,17 @@ OPPONENT_DECK_POOL: dict[str, list[str]] = {
 }
 
 CARD_FEATURE_DIM = 10
+CardStats = dict[str, Any]  # JSON card schema boundary
 
 
 def load_card_db() -> dict[str, dict[str, Any]]:
     """Load the enriched 110-card database from JSON, rebuilding from CSV if missing."""
     if not ENRICHED_JSON_PATH.exists():
         return build_enriched_database(RAW_CSV_PATH, ENRICHED_JSON_PATH)
-    return json.loads(ENRICHED_JSON_PATH.read_text(encoding="utf-8"))
+    raw = json.loads(ENRICHED_JSON_PATH.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        raise TypeError("Enriched card database JSON must be an object")
+    return {str(k): dict(v) for k, v in raw.items()}
 
 
 CARD_DB: dict[str, dict[str, Any]] = load_card_db()

@@ -13,6 +13,7 @@ let allCards = [];
 let defaultDeck = [];
 let intentionalClose = false;
 let lastDrawTs = 0;
+let reconnectTimer = null;
 
 const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
 const canvas = document.getElementById("arenaCanvas");
@@ -474,7 +475,7 @@ function updateDockAndHUD(msg) {
     const pct = Math.round((probs[msg.card_action] || 0) * 100);
     const line = document.createElement("div");
     line.className = "log-play";
-    const prefix = msg.mode === "real" ? (msg.auto_play ? "CLICK" : "DRY") : "PLAY";
+    const prefix = msg.mode === "real" ? (msg.auto_play ? (msg.executed ? "CLICK" : "SKIP") : "DRY") : "PLAY";
     line.textContent = `[${mm}:${ss}] ${prefix} ${cName} @ (${msg.tile_x}, ${msg.tile_y}) | ${pct}% | ${msg.latency_ms}ms`;
     logBox.prepend(line);
     while (logBox.children.length > 30) logBox.removeChild(logBox.lastChild);
@@ -482,6 +483,10 @@ function updateDockAndHUD(msg) {
 }
 
 function connectWS() {
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
   if (ws) {
     intentionalClose = true;
     ws.close();
@@ -501,6 +506,9 @@ function connectWS() {
     wsAlert.classList.add("hidden");
     const modeLabel = currentMode === "real" ? "Real Clash Royale Mirror" : "AI Simulator Arena";
     wsAnnounce.textContent = `Stream started in ${modeLabel} mode.`;
+    if (currentMode === "real") {
+      socket.send(JSON.stringify({ action: "set_autoplay", enabled: autoPlay }));
+    }
   };
 
   socket.onerror = () => {
@@ -511,8 +519,11 @@ function connectWS() {
 
   socket.onclose = () => {
     if (ws !== socket || intentionalClose) return;
-    wsAlertText.textContent = "Connection lost. Press Retry Connection to reconnect.";
+    wsAlertText.textContent = "Connection lost. Reconnecting...";
     wsAlert.classList.remove("hidden");
+    reconnectTimer = setTimeout(() => {
+      if (!intentionalClose && ws === socket) connectWS();
+    }, 1500);
   };
 
   socket.onmessage = (ev) => {

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import logging
 import socket
 import subprocess
 import sys
@@ -13,8 +14,14 @@ from pathlib import Path
 import psutil
 
 from src.live.calibration import find_clash_window
+from src.live.win32 import enable_dpi_awareness
 
+logger = logging.getLogger(__name__)
 ROOT_DIR = Path(__file__).resolve().parents[2]
+CHROME_CANDIDATES: tuple[str, ...] = (
+    r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+    r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+)
 
 
 def is_port_open(host: str = "127.0.0.1", port: int = 8000) -> bool:
@@ -36,7 +43,7 @@ def _terminate_port_listeners(port: int) -> None:
                 continue
 
 
-def ensure_dashboard_running(port: int = 8000, force_restart: bool = False) -> subprocess.Popen | None:
+def ensure_dashboard_running(port: int = 8000, force_restart: bool = False) -> subprocess.Popen[bytes] | None:
     """Ensure the local FastAPI dashboard process is listening on port."""
     port_num = int(port)
     if not 1 <= port_num <= 65535:
@@ -61,19 +68,35 @@ def open_chrome_dashboard(url: str) -> None:
     """Open the dashboard URL in Chrome if installed, otherwise default browser."""
     if not url.startswith(("http://127.0.0.1:", "http://localhost:")):
         raise ValueError("Refusing to open non-local dashboard URL")
-    chrome_paths = [
-        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
-    ]
-    for cp in chrome_paths:
+    for cp in CHROME_CANDIDATES:
         if Path(cp).exists():
             subprocess.Popen([cp, url])  # nosec B603 - hardcoded browser path with validated local URL
             return
     webbrowser.open(url)
 
 
+def _watch_for_window(url: str) -> None:
+    """Poll for a Clash Royale window and launch Chrome once per game session."""
+    logger.info("[Launcher] Watching for Clash Royale / Google Play Games / BlueStacks / LDPlayer...")
+    opened_for_session = False
+    try:
+        while True:
+            win = find_clash_window()
+            if win is not None and not opened_for_session:
+                logger.info("[Launcher] Detected '%s' -> opening Chrome dashboard at %s", win["title"], url)
+                open_chrome_dashboard(url)
+                opened_for_session = True
+            elif win is None:
+                opened_for_session = False
+            time.sleep(2.0)
+    except KeyboardInterrupt:
+        logger.info("[Launcher] Stopped.")
+
+
 def main() -> None:
     """CLI entry point to launch and optionally watch for the Clash Royale window."""
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    enable_dpi_awareness()
     parser = argparse.ArgumentParser(description="Plug-and-play Clash Royale AI Launcher")
     parser.add_argument("--watch", action="store_true", help="Wait until Clash Royale window opens, then open Chrome")
     parser.add_argument("--port", type=int, default=8000)
@@ -81,27 +104,15 @@ def main() -> None:
 
     proc = ensure_dashboard_running(args.port, force_restart=True)
     url = f"http://127.0.0.1:{args.port}/?mode=real"
-
     if not args.watch:
-        print(f"[Launcher] Dashboard ready -> opening Chrome at {url}")
+        logger.info("[Launcher] Dashboard ready -> opening Chrome at %s", url)
         open_chrome_dashboard(url)
         if proc is not None:
             proc.wait()
         return
-
-    print("[Launcher] Watching for Clash Royale / Google Play Games / BlueStacks / LDPlayer...")
-    opened_for_session = False
     try:
-        while True:
-            win = find_clash_window()
-            if win is not None and not opened_for_session:
-                print(f"[Launcher] Detected '{win['title']}' -> opening Chrome dashboard at {url}")
-                open_chrome_dashboard(url)
-                opened_for_session = True
-            elif win is None:
-                opened_for_session = False
-            time.sleep(1.5)
-    except KeyboardInterrupt:
+        _watch_for_window(url)
+    finally:
         if proc is not None:
             proc.terminate()
 

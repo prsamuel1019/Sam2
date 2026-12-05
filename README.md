@@ -11,9 +11,9 @@ A compact (**690,183 trainable parameters**, verified via `python -c "from src.m
 | Requirement | Implementation | Verification |
 |---|---|---|
 | From-scratch PyTorch policy (`<10M` params, no external AI APIs) | [`src/model/policy_net.py`](src/model/policy_net.py) (`690,183` params; `ValueError` budget guard preserved under `python -O`) | `python -O -c "from src.model.policy_net import ClashPolicyNet as M; print(M().count_parameters())"` & [`tests/test_model.py`](tests/test_model.py) |
-| Real-time autonomous play & live mirror | [`src/live/`](src/live/) (`calibration.py`, `screen_capture.py`, `vision_extractor.py`, `adb_controller.py`, `auto_launcher.py`) + `/ws/battle` | [`tests/test_live_and_dashboard.py`](tests/test_live_and_dashboard.py) |
-| Two-stage `BC → PPO` training & simulator | [`src/env/cr_sim.py`](src/env/cr_sim.py), [`src/train/train_bc.py`](src/train/train_bc.py), [`src/train/train_ppo.py`](src/train/train_ppo.py), [`src/train/eval_baselines.py`](src/train/eval_baselines.py) | [`tests/test_env.py`](tests/test_env.py), [`tests/test_model.py`](tests/test_model.py) |
-| Accessible & secure dashboard UI | [`src/dashboard/app.py`](src/dashboard/app.py) + [`src/dashboard/static/`](src/dashboard/static/) (`index.html`, `styles.css`, `app.js`), strict CSP, WS Origin check, WCAG AA + keyboard tabs | `pytest tests/test_live_and_dashboard.py` + `axe-core` audit (`0` violations) |
+| Real-time autonomous play & live mirror | [`src/live/`](src/live/) (`win32.py`, `calibration.py`, `screen_capture.py`, `vision_extractor.py`, `adb_controller.py`, `auto_launcher.py`) + `/ws/battle` | [`tests/test_vision.py`](tests/test_vision.py), [`tests/test_adb_controller.py`](tests/test_adb_controller.py), [`tests/test_screen_capture.py`](tests/test_screen_capture.py) |
+| Two-stage `BC → PPO` training & simulator | [`src/env/sim/`](src/env/sim/), [`src/train/train_bc.py`](src/train/train_bc.py), [`src/train/train_ppo.py`](src/train/train_ppo.py), [`src/train/eval_baselines.py`](src/train/eval_baselines.py) | [`tests/test_env.py`](tests/test_env.py), [`tests/test_sim_subsystems.py`](tests/test_sim_subsystems.py), [`tests/test_golden_master.py`](tests/test_golden_master.py) |
+| Accessible & secure dashboard UI | [`src/dashboard/`](src/dashboard/) (`app.py`, `security.py`, `routes.py`, `streaming.py`, `static/`) | [`tests/test_dashboard_api.py`](tests/test_dashboard_api.py), [`tests/test_dashboard_security.py`](tests/test_dashboard_security.py), [`tests/test_static_a11y.py`](tests/test_static_a11y.py) |
 | Reproducible containers & CI gates | [`Dockerfile`](Dockerfile), [`docker-compose.yml`](docker-compose.yml), [`pyproject.toml`](pyproject.toml), [`.github/workflows/ci.yml`](.github/workflows/ci.yml), [`SECURITY.md`](SECURITY.md) | `ruff`, `mypy`, `pytest --cov`, `bandit -ll`, `pip-audit` |
 
 ---
@@ -67,10 +67,13 @@ To train on recorded human matches (`.jsonl`), pass `--data path/to/human_matche
 ## Quality Checks
 
 ```powershell
-# Lint, type checking, and tests with coverage
-ruff check src tests scripts
+# Lint, formatting, type checking, complexity, and tests with coverage
+ruff check src tests
+ruff format --check src tests
 python -m mypy src --ignore-missing-imports
-pytest tests/ -v --cov=src --cov-report=term-missing
+radon cc src -n C
+xenon --max-absolute B --max-modules A --max-average A src
+pytest tests/ -v --cov=src --cov-report=term-missing --cov-fail-under=90
 
 # Security & parameter-budget checks
 bandit -r src -ll
@@ -89,17 +92,27 @@ coc_vit/
 ├── .github/workflows/ci.yml         # Automated lint, pytest+cov, pip-audit, bandit CI
 ├── data/
 │   ├── clash_royale_cards_raw.csv   # Raw Clash Royale card stats
+│   ├── cardsInfo.csv                # Supplemental card metadata table
 │   └── cards_enriched.json          # 110 cards with full combat mechanics
+├── docs/
+│   ├── ARCHITECTURE.md              # Subsystem map & runtime data-flow diagram
+│   └── *.pptx / *.pdf               # Presentation decks
 ├── src/
-│   ├── env/                         # Card DB, 12x32x18 encoder, fast Gymnasium simulator
+│   ├── env/
+│   │   ├── sim/                     # Modular physics, combat, elixir, spells, opponents, rewards
+│   │   ├── cr_sim.py                # Backward-compatible simulator facade
+│   │   ├── cards.py                 # Card DB loader and deck templates
+│   │   └── state_encoder.py         # 12x32x18 spatial + 52-float scalar encoder
 │   ├── model/policy_net.py          # Blank-weight <10M Actor-Critic network (690,183 params)
-│   ├── train/                       # Behavioral Cloning, PPO, heuristics, baseline evaluator
-│   ├── live/                        # Calibration, screen capture, OpenCV extractor, ADB/Win32 controller
+│   ├── train/                       # BC, PPO (ppo_config/algo/io), heuristics, baseline eval
+│   ├── live/                        # win32, calibration, screen_capture, vision_*, adb_controller
 │   └── dashboard/
-│       ├── app.py                   # FastAPI + WebSocket server with strict CSP & origin checks
+│       ├── app.py                   # FastAPI app factory & lifespan
+│       ├── security.py, schemas.py, state.py, model_loader.py, frames.py, routes.py, streaming.py
 │       └── static/                  # External index.html, styles.css, app.js
-├── tests/                           # Pytest suite (env, model, security, live vision, dashboard)
-├── scripts/                         # Pitch deck generator helpers
+├── tests/                           # Modular pytest suite + golden-master regression tests
+├── scripts/                         # Windows launcher (START_CLASH_AI.bat)
+├── CONTRIBUTING.md                  # Developer workflow and quality gates
 ├── checkpoints/                     # Saved .pt checkpoints (Epoch 1, BC, Best/Latest PPO)
 ├── logs/                            # Training CSVs, training_curves.png, baseline_comparison.png
 ├── pyproject.toml                   # Ruff, pytest, and coverage configuration

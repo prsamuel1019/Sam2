@@ -1,1 +1,1 @@
-# Clash Royale From-Scratch Deep Learning Agent
+"""Autonomous Clash Royale agent package."""

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from typing import cast
+
 import torch
-import torch.nn as nn
+from torch import nn
 from torch.distributions import Categorical
 
 from src.env.state_encoder import ARENA_H, ARENA_W, GRID_CHANNELS, SCALAR_DIM
@@ -39,8 +41,19 @@ class ClashPolicyNet(nn.Module):
         self.arena_w = arena_w
         self.num_tiles = arena_h * arena_w
 
-        # Spatial encoder preserving 32x18 arena geometry
-        self.spatial_conv = nn.Sequential(
+        self.spatial_conv, self.spatial_pool = self._build_spatial_encoder(grid_channels)
+        self.scalar_mlp, self.joint_mlp = self._build_scalar_encoder(scalar_dim)
+        self._build_heads()
+        self._init_weights()
+
+        param_count = self.count_parameters()
+        if param_count >= MAX_PARAM_BUDGET:
+            raise ValueError(f"Parameter count {param_count} exceeds {MAX_PARAM_BUDGET}")
+
+    @staticmethod
+    def _build_spatial_encoder(grid_channels: int) -> tuple[nn.Sequential, nn.Sequential]:
+        """Build 3-layer Conv2d spatial trunk and adaptive pooling projection."""
+        conv = nn.Sequential(
             nn.Conv2d(grid_channels, 64, kernel_size=3, padding=1),
             nn.GroupNorm(8, 64),
             nn.SiLU(),
@@ -51,34 +64,35 @@ class ClashPolicyNet(nn.Module):
             nn.GroupNorm(8, 128),
             nn.SiLU(),
         )
-        self.spatial_pool = nn.Sequential(
+        pool = nn.Sequential(
             nn.AdaptiveAvgPool2d((4, 2)),
             nn.Flatten(),
             nn.Linear(128 * 4 * 2, 256),
             nn.LayerNorm(256),
             nn.SiLU(),
         )
+        return conv, pool
 
-        # Scalar encoder (elixir, tower HPs, 4x hand card power vectors)
-        self.scalar_mlp = nn.Sequential(
+    @staticmethod
+    def _build_scalar_encoder(scalar_dim: int) -> tuple[nn.Sequential, nn.Sequential]:
+        """Build scalar MLP and joint spatial+scalar fusion MLP."""
+        scalar_mlp = nn.Sequential(
             nn.Linear(scalar_dim, 128),
             nn.LayerNorm(128),
             nn.SiLU(),
             nn.Linear(128, 128),
             nn.SiLU(),
         )
-
-        # Joint latent state
-        self.joint_mlp = nn.Sequential(
+        joint_mlp = nn.Sequential(
             nn.Linear(256 + 128, 256),
             nn.LayerNorm(256),
             nn.SiLU(),
         )
+        return scalar_mlp, joint_mlp
 
-        # Card decision head: 0..3 (hand slots) or 4 (WAIT)
+    def _build_heads(self) -> None:
+        """Construct card, conditioned tile-heatmap, and value output heads."""
         self.card_head = nn.Linear(256, 5)
-
-        # Card-conditioned spatial tile heatmap head
         self.card_embed = nn.Embedding(5, 32)
         self.joint_spatial_proj = nn.Linear(256 + 32, 32)
         self.map_reduce = nn.Conv2d(128, 32, kernel_size=1)
@@ -87,23 +101,18 @@ class ClashPolicyNet(nn.Module):
             nn.SiLU(),
             nn.Conv2d(48, 1, kernel_size=1),
         )
-
-        # Value head for PPO
         self.value_head = nn.Sequential(
             nn.Linear(256, 128),
             nn.SiLU(),
             nn.Linear(128, 1),
         )
 
-        # Blank orthogonal initialization from scratch
+    def _init_weights(self) -> None:
+        """Initialize all layers from blank orthogonal weights."""
         self.apply(lambda m: _ortho_init(m, gain=1.414))
         _ortho_init(self.card_head, gain=0.01)
         _ortho_init(self.tile_decoder[-1], gain=0.01)
         _ortho_init(self.value_head[-1], gain=1.0)
-
-        param_count = self.count_parameters()
-        if param_count >= MAX_PARAM_BUDGET:
-            raise ValueError(f"Parameter count {param_count} exceeds {MAX_PARAM_BUDGET}")
 
     def count_parameters(self) -> int:
         """Return total number of trainable scalar parameters."""
@@ -120,7 +129,7 @@ class ClashPolicyNet(nn.Module):
     def card_logits(self, joint: torch.Tensor, card_mask: torch.Tensor) -> torch.Tensor:
         """Compute masked logits over the 4 card slots and WAIT action."""
         logits = self.card_head(joint)
-        return logits.masked_fill(~card_mask, -1e9)
+        return cast(torch.Tensor, logits.masked_fill(~card_mask, -1e9))
 
     def tile_logits(
         self,
@@ -139,9 +148,9 @@ class ClashPolicyNet(nn.Module):
 
         # Select per-sample valid tile mask for the chosen card
         chosen_mask = tile_mask[torch.arange(b, device=tile_mask.device), card_action]
-        return logits.masked_fill(~chosen_mask, -1e9)
+        return cast(torch.Tensor, logits.masked_fill(~chosen_mask, -1e9))
 
-    def forward_action_and_value(
+    def forward_action_and_value(  # noqa: PLR0913, PLR0917
         self,
         grid: torch.Tensor,
         scalars: torch.Tensor,
@@ -193,9 +202,7 @@ class ClashPolicyNet(nn.Module):
         deterministic: bool = True,
     ) -> dict[str, torch.Tensor]:
         """Run inference and return best action + spatial placement heatmap for dashboard."""
-        out = self.forward_action_and_value(
-            grid, scalars, card_mask, tile_mask, deterministic=deterministic
-        )
+        out = self.forward_action_and_value(grid, scalars, card_mask, tile_mask, deterministic=deterministic)
         # If model chose WAIT, also compute best playable card's heatmap for visualization
         b = grid.shape[0]
         if b == 1 and int(out["card_action"][0]) == 4:
