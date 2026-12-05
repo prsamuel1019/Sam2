@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import cast
 
 import gymnasium as gym
 import numpy as np
@@ -32,16 +33,17 @@ class RolloutState:
 
 def _record_episode_completions(
     dones: np.ndarray,
-    infos: dict[str, np.ndarray],
+    infos: dict[str, object],
     state: RolloutState,
 ) -> None:
     """Track completed episode returns and win outcomes."""
+    winners = infos.get("winner")
     for env_i in range(len(dones)):
         if dones[env_i]:
             state.recent_returns.append(float(state.ep_returns[env_i]))
             state.ep_returns[env_i] = 0.0
-            if "winner" in infos:
-                state.recent_wins.append(1.0 if infos["winner"][env_i] == 0 else 0.0)
+            if isinstance(winners, np.ndarray):
+                state.recent_wins.append(1.0 if winners[env_i] == 0 else 0.0)
 
 
 @dataclass(frozen=True)
@@ -79,23 +81,55 @@ def _bootstrap_truncated_rewards(
     return adjusted
 
 
+def _obs_to_tensors(
+    obs: dict[str, np.ndarray], device: torch.device
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Convert NumPy observation dict to device tensors."""
+    return (
+        torch.from_numpy(obs["grid"]).to(device),
+        torch.from_numpy(obs["scalars"]).to(device),
+        torch.from_numpy(obs["card_mask"]).bool().to(device),
+        torch.from_numpy(obs["tile_mask"]).bool().to(device),
+    )
+
+
+def _step_envs(
+    envs: gym.vector.SyncVectorEnv,
+    actions: np.ndarray,
+) -> tuple[
+    dict[str, npt.NDArray[np.float32]],
+    npt.NDArray[np.float64],
+    npt.NDArray[np.bool_],
+    npt.NDArray[np.bool_],
+    dict[str, object],
+]:
+    """Step vectorized envs with explicit output types."""
+    return cast(
+        tuple[
+            dict[str, npt.NDArray[np.float32]],
+            npt.NDArray[np.float64],
+            npt.NDArray[np.bool_],
+            npt.NDArray[np.bool_],
+            dict[str, object],
+        ],
+        envs.step(actions),
+    )
+
+
 def collect_rollout(
     envs: gym.vector.SyncVectorEnv,
     model: ClashPolicyNet,
     buf: RolloutBuffer,
     state: RolloutState,
-    device: torch.device,
-    gamma: float = 0.99,
+    config: PPOConfig,
 ) -> None:
     """Collect num_steps across vectorized environments into RolloutBuffer."""
     model.eval()
+    device = buf.reward.device
     num_steps, num_envs = buf.reward.shape
     for step in range(num_steps):
         state.global_step += num_envs
-        g_t = torch.from_numpy(state.obs["grid"]).to(device)
-        s_t = torch.from_numpy(state.obs["scalars"]).to(device)
-        cm_t = torch.from_numpy(state.obs["card_mask"]).bool().to(device)
-        tm_t = torch.from_numpy(state.obs["tile_mask"]).bool().to(device)
+        g_t, s_t, cm_t, tm_t = _obs_to_tensors(state.obs, device)
         buf.grid[step], buf.scalars[step], buf.card_mask[step], buf.tile_mask[step] = g_t, s_t, cm_t, tm_t
         buf.done[step] = state.next_done
 
@@ -107,14 +141,10 @@ def collect_rollout(
         buf.value[step] = out["value"]
 
         actions = np.stack([out["card_action"].cpu().numpy(), out["tile_action"].cpu().numpy()], axis=-1)
-        next_obs: dict[str, npt.NDArray[np.float32]]
-        rewards: npt.NDArray[np.float64]
-        terms: npt.NDArray[np.bool_]
-        truncs: npt.NDArray[np.bool_]
-        next_obs, rewards, terms, truncs, infos = envs.step(actions)
+        next_obs, rewards, terms, truncs, infos = _step_envs(envs, actions)
         state.obs = next_obs
         step_batch = StepBatch(rewards, terms, truncs, infos.get("final_observation"))
-        boot_rewards = _bootstrap_truncated_rewards(model, step_batch, gamma, device)
+        boot_rewards = _bootstrap_truncated_rewards(model, step_batch, config.gamma, device)
         dones = np.logical_or(terms, truncs)
         buf.reward[step] = torch.from_numpy(boot_rewards).float().to(device)
         state.next_done = torch.from_numpy(dones.astype(np.float32)).to(device)
@@ -173,7 +203,6 @@ def ppo_update(
     flat_batch: tuple[torch.Tensor, ...],
     bc_tensors: tuple[torch.Tensor, ...] | None,
     config: PPOConfig,
-    rng: np.random.Generator | None = None,
 ) -> tuple[float, float, float]:
     """Run PPO clipped policy/value minibatch updates and return mean losses."""
     f_grid, f_scal, f_cmask, f_tmask, f_cact, f_tact, f_logp, f_adv, f_ret = flat_batch
@@ -181,7 +210,7 @@ def ppo_update(
     batch_size = f_grid.shape[0]
     model.train()
     inds = np.arange(batch_size)
-    shuffle_rng = rng if rng is not None else np.random.default_rng(config.seed)
+    shuffle_rng = np.random.default_rng(config.seed)
     pg_losses, v_losses, ent_losses = [], [], []
 
     for _ in range(config.update_epochs):

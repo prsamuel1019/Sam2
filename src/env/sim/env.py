@@ -172,8 +172,9 @@ class ClashRoyaleSimEnv(gym.Env[Observation, np.ndarray | tuple[int, int]]):
         )
         entity_by_uid = {ent.uid: ent for ent in self.entities if ent.hp > 0}
         tower_by_key = {(t.team, t.kind): t for t in self.towers if t.hp > 0}
+        ctx = combat.EntityContext(self.entities, self.towers, entity_by_uid, tower_by_key)
         for ent in self.entities:
-            combat.step_entity_ai(ent, dt, self.entities, self.towers, entity_by_uid, tower_by_key)
+            combat.step_entity_ai(ent, dt, ctx)
         combat.update_towers(self.towers, self.entities, dt)
         self.entities = [e for e in self.entities if e.hp > 0]
         return p_spell_hits, 0.0
@@ -249,7 +250,7 @@ class ClashRoyaleSimEnv(gym.Env[Observation, np.ndarray | tuple[int, int]]):
         )
         reward = rewards.compute_step_reward(delta)
         term, trunc, winner, win_bonus, self.in_overtime = rewards.check_termination(
-            self.towers, self.match_time, self.in_overtime, (p_cr_a, e_cr_a), (p_hp_a, e_hp_a)
+            self.towers, (self.match_time, self.in_overtime), (p_cr_a, e_cr_a), (p_hp_a, e_hp_a)
         )
         info: dict[str, Any] = {
             "winner": winner,

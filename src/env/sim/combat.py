@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from src.env.sim import targeting
 from src.env.sim.constants import MELEE_PAD, TOWER_MELEE_PAD, TOWER_SCAN_PAD
 from src.env.sim.entities import SimEntity, SimTower
@@ -133,35 +135,31 @@ def _engage_tower(ent: SimEntity, tower: SimTower, towers: list[SimTower], dt: f
         targeting.move_toward(ent, tower.x, tower.y, dt)
 
 
-def _act_on_target(
-    ent: SimEntity,
-    dt: float,
-    entities: list[SimEntity],
-    towers: list[SimTower],
-    entity_by_uid: dict[int, SimEntity],
-    tower_by_key: dict[tuple[int, str], SimTower],
-) -> None:
+@dataclass(frozen=True)
+class EntityContext:
+    """Shared arena entity and tower lookup context for one physics tick."""
+
+    entities: list[SimEntity]
+    towers: list[SimTower]
+    entity_by_uid: dict[int, SimEntity]
+    tower_by_key: dict[tuple[int, str], SimTower]
+
+
+def _act_on_target(ent: SimEntity, dt: float, ctx: EntityContext) -> None:
     """Acquire/validate target lock and either attack or move."""
-    locked_ent = targeting.validate_entity_lock(ent, entity_by_uid)
-    locked_tw = targeting.validate_tower_lock(ent, tower_by_key)
+    locked_ent = targeting.validate_entity_lock(ent, ctx.entity_by_uid)
+    locked_tw = targeting.validate_tower_lock(ent, ctx.tower_by_key)
     if locked_ent is None and locked_tw is None:
-        locked_ent = targeting.scan_sight_for_entity(ent, entities)
+        locked_ent = targeting.scan_sight_for_entity(ent, ctx.entities)
     if locked_ent is not None:
-        _engage_entity(ent, locked_ent, entities, dt)
+        _engage_entity(ent, locked_ent, ctx.entities, dt)
     elif not ent.is_building:
-        best_tw = locked_tw or targeting.find_nearest_tower(ent, towers)
+        best_tw = locked_tw or targeting.find_nearest_tower(ent, ctx.towers)
         if best_tw is not None:
-            _engage_tower(ent, best_tw, towers, dt)
+            _engage_tower(ent, best_tw, ctx.towers, dt)
 
 
-def step_entity_ai(
-    ent: SimEntity,
-    dt: float,
-    entities: list[SimEntity],
-    towers: list[SimTower],
-    entity_by_uid: dict[int, SimEntity],
-    tower_by_key: dict[tuple[int, str], SimTower],
-) -> None:
+def step_entity_ai(ent: SimEntity, dt: float, ctx: EntityContext) -> None:
     """Run one physics tick for a living entity (deploy, decay, stun, lock, move/attack)."""
     if ent.hp <= 0:
         return
@@ -178,4 +176,4 @@ def step_entity_ai(
         ent.locked_tower = None
         return
     ent.attack_cd = max(0.0, ent.attack_cd - dt)
-    _act_on_target(ent, dt, entities, towers, entity_by_uid, tower_by_key)
+    _act_on_target(ent, dt, ctx)

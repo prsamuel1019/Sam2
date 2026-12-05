@@ -18,6 +18,7 @@ from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
 
 from src.config import CKPT_DIR, TEMPLATE_DIR, Settings
 from src.dashboard.frames import (
+    HandState,
     MatchOutcome,
     ModelInfo,
     StepInference,
@@ -127,9 +128,7 @@ def _step_real_frame(
     frame_bgr = cap.grab_bgr(crop_playfield=True)
     ctrl.detected_playfield = getattr(cap, "last_playfield_rect", None)
     obs = extractor.frame_to_observation(frame_bgr)
-    inf: StepInference = infer_step(
-        bundle.model, bundle.device, obs["grid"], obs["scalars"], obs["card_mask"], obs["tile_mask"]
-    )
+    inf: StepInference = infer_step(bundle, obs)
     executed = False
     if inf.card_action != WAIT_ACTION and (cap.last_window_info is not None or ctrl.dry_run):
         executed = ctrl.play_card(inf.card_action, inf.tile_x, inf.tile_y)
@@ -185,19 +184,11 @@ def _step_sim_frame(env: ClashRoyaleSimEnv, obs: Observation, bundle: ModelBundl
     """Run one sim inference + physics step in a worker thread and build HUD frame."""
     hand_before = list(env.player_hand)
     next_card = env.player_queue[0] if env.player_queue else ""
-    inf = infer_step(
-        bundle.model,
-        bundle.device,
-        np.asarray(obs["grid"], dtype=np.float32),
-        np.asarray(obs["scalars"], dtype=np.float32),
-        np.asarray(obs["card_mask"], dtype=bool),
-        np.asarray(obs["tile_mask"], dtype=bool),
-    )
+    inf = infer_step(bundle, obs)
     next_obs, _, term, trunc, info = env.step((inf.card_action, inf.tile_y * ARENA_W + inf.tile_x))
     payload = build_sim_frame(
         env,
-        hand_before,
-        next_card,
+        HandState(hand_before, next_card),
         inf,
         ModelInfo(bundle.ckpt_name, bundle.param_count),
         MatchOutcome(int(info["player_crowns"]), int(info["enemy_crowns"]), int(info["winner"])),

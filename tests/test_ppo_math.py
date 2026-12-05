@@ -113,7 +113,7 @@ def test_ppo_update_with_bc_aux_and_rng() -> None:
         torch.zeros(4, dtype=torch.long),
         torch.zeros(4, dtype=torch.long),
     )
-    pg, vl, ent = ppo_update(model, opt, flatten_rollout(buf, adv, ret), bc, cfg, rng=np.random.default_rng(7))
+    pg, vl, ent = ppo_update(model, opt, flatten_rollout(buf, adv, ret), bc, cfg)
     assert np.isfinite(pg) and np.isfinite(vl) and np.isfinite(ent)
 
 

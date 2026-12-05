@@ -5,16 +5,17 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass
 
-import numpy as np
 import torch
 
+from src.dashboard.model_loader import ModelBundle
 from src.dashboard.schemas import ArenaFrame, HandCardMeta, SpellFrame, TowerFrame, UnitFrame
 from src.env.cards import CARD_DB, get_card
 from src.env.cr_sim import MATCH_DURATION, OVERTIME_DURATION, ClashRoyaleSimEnv
 from src.env.sim.constants import DOUBLE_ELIXIR_TIME
+from src.env.sim.types import Observation
 from src.env.state_encoder import UnitSnapshot
 from src.live.vision_extractor import VisionObservation
-from src.model.policy_net import ClashPolicyNet, PolicyInputs
+from src.model.policy_net import PolicyInputs
 from src.spec import ARENA_W
 
 LIVE_TANK_MIN_HP: float = 1800.0
@@ -62,6 +63,14 @@ class MatchOutcome:
 
 
 @dataclass(frozen=True)
+class HandState:
+    """Player hand and next-card queue snapshot for HUD frame serialization."""
+
+    hand_before: list[str]
+    next_card: str
+
+
+@dataclass(frozen=True)
 class WindowStatus:
     """Live emulator/game window detection and auto-play execution telemetry."""
 
@@ -91,23 +100,16 @@ def hand_metadata(hand: list[str]) -> list[HandCardMeta]:
     return items
 
 
-def infer_step(
-    model: ClashPolicyNet,
-    device: torch.device,
-    grid: np.ndarray,
-    scalars: np.ndarray,
-    card_mask: np.ndarray,
-    tile_mask: np.ndarray,
-) -> StepInference:
+def infer_step(bundle: ModelBundle, obs: Observation | VisionObservation) -> StepInference:
     """Run one forward inference step and return action, latency, probs, and heatmap."""
     t0 = time.perf_counter()
     with torch.no_grad():
-        out = model.predict_with_heatmap(
+        out = bundle.model.predict_with_heatmap(
             PolicyInputs(
-                grid=torch.from_numpy(grid).unsqueeze(0).to(device),
-                scalars=torch.from_numpy(scalars).unsqueeze(0).to(device),
-                card_mask=torch.from_numpy(card_mask).unsqueeze(0).bool().to(device),
-                tile_mask=torch.from_numpy(tile_mask).unsqueeze(0).bool().to(device),
+                grid=torch.from_numpy(obs["grid"]).unsqueeze(0).to(bundle.device),
+                scalars=torch.from_numpy(obs["scalars"]).unsqueeze(0).to(bundle.device),
+                card_mask=torch.from_numpy(obs["card_mask"]).unsqueeze(0).bool().to(bundle.device),
+                tile_mask=torch.from_numpy(obs["tile_mask"]).unsqueeze(0).bool().to(bundle.device),
             ),
             deterministic=False,
         )
@@ -126,13 +128,13 @@ def infer_step(
 
 def build_sim_frame(
     env: ClashRoyaleSimEnv,
-    hand_before: list[str],
-    next_card: str,
+    hand_state: HandState,
     inf: StepInference,
     model_info: ModelInfo,
     outcome: MatchOutcome,
 ) -> ArenaFrame:
     """Build a complete ArenaFrame payload from simulator state."""
+    hand_before, next_card = hand_state.hand_before, hand_state.next_card
     ckpt_name, param_count = model_info.ckpt_name, model_info.param_count
     p_crowns, e_crowns, winner = outcome.player_crowns, outcome.enemy_crowns, outcome.winner
     total_dur = MATCH_DURATION + (OVERTIME_DURATION if env.in_overtime else 0.0)

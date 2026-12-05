@@ -147,25 +147,9 @@ def run_bc(config: BCConfig) -> dict[str, list[float]]:
     return history
 
 
-def train_behavioral_cloning(
-    data_path: Path,
-    out_ckpt: Path,
-    epochs: int = 20,
-    batch_size: int = 128,
-    lr: float = 3e-4,
-    init_ckpt: Path | None = None,
-) -> dict[str, list[float]]:
+def train_behavioral_cloning(config: BCConfig) -> dict[str, list[float]]:
     """Train ClashPolicyNet with supervised behavioral cloning and save best checkpoint."""
-    return run_bc(
-        BCConfig(
-            data_path=data_path,
-            out_ckpt=out_ckpt,
-            epochs=epochs,
-            batch_size=batch_size,
-            lr=lr,
-            init_ckpt=init_ckpt,
-        )
-    )
+    return run_bc(config)
 
 
 def main() -> None:  # pragma: no cover

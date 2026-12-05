@@ -8,7 +8,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from src.config import CKPT_DIR, LOGS_DIR
-from src.train.eval_baselines import evaluate_policy
+from src.train.eval_baselines import EvalConfig, evaluate_policy
 from src.train.train_ppo import PPOConfig, run_ppo
 
 
@@ -67,7 +67,7 @@ def run_ablation_suite(
                     seed=seed,
                 )
             )
-            stats = evaluate_policy(str(ckpt), episodes=episodes, seed=seed)
+            stats = evaluate_policy(str(ckpt), EvalConfig(episodes=episodes, seed=seed))
             wr = float(stats["win_rate"])
             total_wins += round(wr * episodes)
             total_eps += episodes

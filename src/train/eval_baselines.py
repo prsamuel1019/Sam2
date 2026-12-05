@@ -132,26 +132,30 @@ def summarize(policy_name: str, outcomes: list[EpisodeOutcome]) -> dict[str, flo
     }
 
 
-def evaluate_policy(
-    policy_name: str,
-    ckpt_path: Path | None = None,
-    mode: str = "model",
-    episodes: int = 20,
-    opponent_mode: str = "curriculum",
-    seed: int = 1000,
-) -> dict[str, float | int | str]:
+@dataclass(frozen=True)
+class EvalConfig:
+    """Configuration for multi-episode policy evaluation."""
+
+    ckpt_path: Path | None = None
+    mode: str = "model"
+    episodes: int = 20
+    opponent_mode: str = "curriculum"
+    seed: int = 1000
+
+
+def evaluate_policy(policy_name: str, eval_cfg: EvalConfig = EvalConfig()) -> dict[str, float | int | str]:
     """Evaluate a random, scripted, or checkpointed policy over multiple matches."""
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model: ClashPolicyNet | None = None
-    if mode == "model":
+    if eval_cfg.mode == "model":
         model = ClashPolicyNet().to(device)
-        if ckpt_path is not None and ckpt_path.exists():
-            verify_checkpoint_sha256(ckpt_path)
-            ckpt = torch.load(ckpt_path, map_location=device, weights_only=True)
+        if eval_cfg.ckpt_path is not None and eval_cfg.ckpt_path.exists():
+            verify_checkpoint_sha256(eval_cfg.ckpt_path)
+            ckpt = torch.load(eval_cfg.ckpt_path, map_location=device, weights_only=True)
             model.load_state_dict(ckpt["model_state_dict"])
         model.eval()
-    env = ClashRoyaleSimEnv(opponent_mode=opponent_mode, seed=seed)
-    outcomes = [run_episode(env, seed + ep, mode, model, device) for ep in range(episodes)]
+    env = ClashRoyaleSimEnv(opponent_mode=eval_cfg.opponent_mode, seed=eval_cfg.seed)
+    outcomes = [run_episode(env, eval_cfg.seed + ep, eval_cfg.mode, model, device) for ep in range(eval_cfg.episodes)]
     return summarize(policy_name, outcomes)
 
 
@@ -213,7 +217,10 @@ def main() -> None:
             candidates.append((label, "model", p))
 
     results = [
-        evaluate_policy(name, ckpt_path=p, mode=mode, episodes=args.episodes, opponent_mode=args.opponent_mode)
+        evaluate_policy(
+            name,
+            EvalConfig(ckpt_path=p, mode=mode, episodes=args.episodes, opponent_mode=args.opponent_mode),
+        )
         for name, mode, p in candidates
     ]
     args.out_dir.mkdir(parents=True, exist_ok=True)

@@ -99,13 +99,13 @@ def _check_timeout(
 
 def check_termination(
     towers: list[SimTower],
-    match_time: float,
-    in_overtime: bool,
+    clock: tuple[float, bool],
     crowns: tuple[int, int],
     tower_hps: tuple[float, float],
     cfg: RewardConfig = DEFAULT_REWARD_CFG,
 ) -> tuple[bool, bool, int, float, bool]:
     """Evaluate win/draw/overtime state; returns (term, trunc, winner, bonus, next_overtime)."""
+    match_time, in_overtime = clock
     if not _king_alive(towers, 1):
         return True, False, 0, cfg.king_win_bonus, in_overtime
     if not _king_alive(towers, 0):

@@ -66,8 +66,13 @@ def test_eval_baselines_and_main(monkeypatch: pytest.MonkeyPatch, tmp_path: Path
             return obs, rew, False, False, info
 
     monkeypatch.setattr(eval_baselines, "ClashRoyaleSimEnv", FastEnv)
-    assert eval_baselines.evaluate_policy("Random", mode="random", episodes=2)["episodes"] == 2
-    assert eval_baselines.evaluate_policy("Scripted", mode="scripted", episodes=2)["episodes"] == 2
+    assert (
+        eval_baselines.evaluate_policy("Random", eval_baselines.EvalConfig(mode="random", episodes=2))["episodes"] == 2
+    )
+    assert (
+        eval_baselines.evaluate_policy("Scripted", eval_baselines.EvalConfig(mode="scripted", episodes=2))["episodes"]
+        == 2
+    )
     ckpt_dir, out_dir = tmp_path / "c", tmp_path / "o"
     ckpt_dir.mkdir()
     torch.save({"model_state_dict": ClashPolicyNet().state_dict()}, ckpt_dir / "bc_best.pt")

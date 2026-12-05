@@ -38,6 +38,21 @@ def _assert_wcag_clean(axe: Any, page: Any, mode_label: str) -> None:
     assert violations == [], f"WCAG 2.1 AA violations in {mode_label}: {violations}"
 
 
+def _verify_keyboard_and_a11y(axe: Any, page: Any) -> None:
+    """Exercise tab activation, Alt shortcuts, and WCAG 2.1 AA checks across both modes."""
+    _assert_wcag_clean(axe, page, "Sim mode")
+    assert page.locator("#tabSim").get_attribute("aria-selected") == "true"
+    page.locator("#tabReal").focus()
+    page.keyboard.press("Enter")
+    assert page.locator("#tabReal").get_attribute("aria-selected") == "true"
+    assert page.locator("#panelReal").is_visible()
+    _assert_wcag_clean(axe, page, "Real mode")
+    page.keyboard.press("Alt+h")
+    assert page.locator("#heatmapBtn").get_attribute("aria-pressed") == "false"
+    page.keyboard.press("Alt+p")
+    assert page.locator("#pauseBtn").get_attribute("aria-pressed") == "true"
+
+
 @pytest.mark.e2e
 def test_dashboard_e2e_keyboard_and_tabs() -> None:
     """Verify dashboard loads cleanly, passes axe-core WCAG 2.1 AA, and handles keyboard nav."""
@@ -55,20 +70,7 @@ def test_dashboard_e2e_keyboard_and_tabs() -> None:
             errors: list[str] = []
             page.on("pageerror", lambda err: errors.append(str(err)))
             page.goto(f"http://127.0.0.1:{port}/", wait_until="networkidle")
-
-            axe = axe_mod.Axe()
-            _assert_wcag_clean(axe, page, "Sim mode")
-            assert page.locator("#tabSim").get_attribute("aria-selected") == "true"
-            page.locator("#tabReal").focus()
-            page.keyboard.press("Enter")
-            assert page.locator("#tabReal").get_attribute("aria-selected") == "true"
-            assert page.locator("#panelReal").is_visible()
-            _assert_wcag_clean(axe, page, "Real mode")
-
-            page.keyboard.press("Alt+h")
-            assert page.locator("#heatmapBtn").get_attribute("aria-pressed") == "false"
-            page.keyboard.press("Alt+p")
-            assert page.locator("#pauseBtn").get_attribute("aria-pressed") == "true"
+            _verify_keyboard_and_a11y(axe_mod.Axe(), page)
             assert errors == []
             browser.close()
     finally:

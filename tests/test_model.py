@@ -10,7 +10,8 @@ import torch
 
 from src.env.state_encoder import ARENA_H, ARENA_W, GRID_CHANNELS, NUM_TILES, SCALAR_DIM
 from src.model.policy_net import MAX_PARAM_BUDGET, ClashPolicyNet, PolicyInputs
-from src.train.train_bc import generate_sim_demos, train_behavioral_cloning
+from src.train.bc_data import BCConfig, generate_sim_demos
+from src.train.train_bc import train_behavioral_cloning
 from src.train.train_ppo import train_ppo
 
 
@@ -66,7 +67,7 @@ def test_bc_and_ppo_smoke(tmp_path: Path) -> None:
     demo_path = tmp_path / "demos.npz"
     bc_ckpt = tmp_path / "bc_best.pt"
     generate_sim_demos(num_episodes=2, out_npz_path=demo_path, seed=11)
-    train_behavioral_cloning(data_path=demo_path, out_ckpt=bc_ckpt, epochs=2, batch_size=32)
+    train_behavioral_cloning(BCConfig(data_path=demo_path, out_ckpt=bc_ckpt, epochs=2, batch_size=32))
     assert bc_ckpt.exists()
 
     from src.train.ppo_config import PPOConfig

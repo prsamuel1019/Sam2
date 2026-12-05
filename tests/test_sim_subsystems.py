@@ -32,9 +32,9 @@ def test_spells_and_rewards_termination() -> None:
     rem, hits = spells.resolve_pending_spells([sp], [ent], towers, 0.2)
     assert not rem and hits >= 1.0 and ent.hp < 0
 
-    term, trunc, winner, _b, ot = rewards.check_termination(towers, 180.0, False, (0, 0), (1000.0, 1000.0))
+    term, trunc, winner, _b, ot = rewards.check_termination(towers, (180.0, False), (0, 0), (1000.0, 1000.0))
     assert (term, trunc, winner, ot) == (False, False, -2, True)
-    term2, trunc2, winner2, _b2, _ = rewards.check_termination(towers, 240.0, True, (0, 0), (2000.0, 1000.0))
+    term2, trunc2, winner2, _b2, _ = rewards.check_termination(towers, (240.0, True), (0, 0), (2000.0, 1000.0))
     assert (term2, trunc2, winner2) == (False, True, 0)
 
 
